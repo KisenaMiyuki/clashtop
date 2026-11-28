@@ -6,5 +6,6 @@ mod text;
 mod theme;
 mod time;
 mod platform;
+mod core;
 
 fn main() {}
