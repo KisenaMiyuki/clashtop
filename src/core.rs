@@ -153,6 +153,14 @@ fn proc_start_secs(pid: u32) -> Option<i64> {
     Some((now - uptime + start_ticks / hz) as i64)
 }
 
+/// The process exists and isn't a zombie waiting to be reaped.
+fn alive(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|s| s.rsplit_once(')').map(|(_, rest)| rest.trim_start().chars().next() != Some('Z')))
+        .unwrap_or(false)
+}
+
 fn exe_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
@@ -169,6 +177,9 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// stale file can point at a pid another program reuses).
 fn background_pid(paths: &Paths, bin: &Path) -> Option<u32> {
     let pid: u32 = std::fs::read_to_string(paths.pid_file()).ok()?.trim().parse().ok()?;
+    if !alive(pid) {
+        return None;
+    }
     let exe = exe_of(pid)?;
     same_file(&exe, bin).then_some(pid)
 }
@@ -178,6 +189,9 @@ pub fn find_any_pid() -> Option<u32> {
     let dir = std::fs::read_dir("/proc").ok()?;
     for e in dir.flatten() {
         let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
+        if !alive(pid) {
+            continue;
+        }
         let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
         if comm.trim() == "mihomo" || comm.trim().starts_with("mihomo-") || comm.trim() == "clash-meta" {
             return Some(pid);
@@ -239,12 +253,15 @@ pub fn stop(sup: Supervisor, bin: &Path, paths: &Paths) -> Result<()> {
             unsafe { libc::kill(pid as i32, libc::SIGTERM) };
             for _ in 0..30 {
                 std::thread::sleep(Duration::from_millis(100));
-                if exe_of(pid).is_none() {
+                // reaps it when this clashtop started it; harmless otherwise
+                unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
+                if !alive(pid) {
                     break;
                 }
             }
-            if exe_of(pid).is_some() {
+            if alive(pid) {
                 unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
             }
             let _ = std::fs::remove_file(paths.pid_file());
             Ok(())
