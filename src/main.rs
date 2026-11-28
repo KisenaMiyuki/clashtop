@@ -5,5 +5,6 @@ mod settings;
 mod text;
 mod theme;
 mod time;
+mod platform;
 
 fn main() {}
