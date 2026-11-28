@@ -42,9 +42,6 @@ impl Paths {
     pub fn settings(&self) -> PathBuf {
         self.config.join("settings.toml")
     }
-    pub fn profiles_index(&self) -> PathBuf {
-        self.config.join("profiles.toml")
-    }
     pub fn overrides(&self, profile: &str) -> PathBuf {
         self.config.join("overrides").join(format!("{profile}.yaml"))
     }

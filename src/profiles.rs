@@ -231,7 +231,7 @@ fn decode_b64(s: &str) -> Option<String> {
         if c == b'=' {
             break;
         }
-        let v = T.iter().position(|&x| x == c).or_else(|| match c {
+        let v = T.iter().position(|&x| x == c).or(match c {
             b'-' => Some(62),
             b'_' => Some(63),
             _ => None,

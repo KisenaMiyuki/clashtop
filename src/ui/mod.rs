@@ -231,7 +231,7 @@ fn footer(g: &mut Canvas, app: &App) {
     let mut rx = w.saturating_sub(hw) as i32;
     for (k, l) in &hints {
         g.tx(rx, y, k, g.t.hi, true);
-        g.tx(rx + 1 + 0, y, &format!(" {l}"), g.t.dim, false);
+        g.tx(rx + 1, y, &format!(" {l}"), g.t.dim, false);
         rx += (text::width(k) + text::width(l) + 2) as i32;
     }
     if let Some(toast) = &app.toast {

@@ -25,8 +25,6 @@ pub struct Api {
 pub struct Version {
     #[serde(default)]
     pub version: String,
-    #[serde(default)]
-    pub meta: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -35,8 +33,6 @@ pub struct TunConfig {
     pub enable: bool,
     #[serde(default)]
     pub stack: String,
-    #[serde(default)]
-    pub device: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -45,28 +41,16 @@ pub struct Configs {
     pub mode: String,
     #[serde(default)]
     pub tun: TunConfig,
-    #[serde(default, rename = "mixed-port")]
-    pub mixed_port: u16,
-    #[serde(default, rename = "allow-lan")]
-    pub allow_lan: bool,
-    #[serde(default, rename = "bind-address")]
-    pub bind_address: String,
-    #[serde(default, rename = "log-level")]
-    pub log_level: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DelaySample {
-    #[serde(default)]
-    pub time: String,
     #[serde(default)]
     pub delay: u32,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct Proxy {
-    #[serde(default)]
-    pub name: String,
     #[serde(default, rename = "type")]
     pub kind: String,
     #[serde(default)]
@@ -155,22 +139,14 @@ impl Connection {
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct Snapshot {
-    #[serde(default, rename = "downloadTotal")]
-    pub download_total: u64,
-    #[serde(default, rename = "uploadTotal")]
-    pub upload_total: u64,
     #[serde(default)]
     pub connections: Option<Vec<Connection>>,
-    #[serde(default)]
-    pub memory: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct RuleExtra {
     #[serde(default)]
     pub disabled: bool,
-    #[serde(default, rename = "hitCount")]
-    pub hit_count: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -197,8 +173,6 @@ pub struct RuleProvider {
     pub format: String,
     #[serde(default, rename = "ruleCount")]
     pub rule_count: u64,
-    #[serde(default, rename = "vehicleType")]
-    pub vehicle: String,
     #[serde(default, rename = "updatedAt")]
     pub updated_at: String,
 }
@@ -211,8 +185,6 @@ pub struct SubInfo {
     pub download: i64,
     #[serde(default, rename = "Total")]
     pub total: i64,
-    #[serde(default, rename = "Expire")]
-    pub expire: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -223,8 +195,6 @@ pub struct ProxyProvider {
     pub vehicle: String,
     #[serde(default)]
     pub proxies: Vec<Proxy>,
-    #[serde(default, rename = "updatedAt")]
-    pub updated_at: String,
     #[serde(default, rename = "subscriptionInfo")]
     pub sub: Option<SubInfo>,
 }
@@ -356,17 +326,6 @@ impl Api {
             .map(|_| ())
     }
 
-    /// Delay of one proxy in ms; `Ok(0)` when it timed out or failed.
-    pub async fn proxy_delay(&self, name: &str, url: &str, timeout: u64) -> Result<u32> {
-        let path = format!("/proxies/{}/delay?{}", seg(name), query(&[("url", url), ("timeout", &timeout.to_string())]));
-        let r = self.req(&self.http, Method::GET, &path).timeout(Duration::from_millis(timeout + 3000)).send().await?;
-        if r.status().as_u16() == 504 || r.status().as_u16() == 503 {
-            return Ok(0);
-        }
-        let v: Value = r.error_for_status()?.json().await?;
-        Ok(v.get("delay").and_then(Value::as_u64).unwrap_or(0) as u32)
-    }
-
     /// Tests every member of a group at once; returns the delays that came back.
     pub async fn group_delay(&self, group: &str, url: &str, timeout: u64) -> Result<HashMap<String, u32>> {
         let path = format!("/group/{}/delay?{}", seg(group), query(&[("url", url), ("timeout", &timeout.to_string())]));
@@ -424,10 +383,6 @@ impl Api {
 
     pub async fn update_rule_provider(&self, name: &str) -> Result<()> {
         self.send(self.req(&self.http, Method::PUT, &format!("/providers/rules/{}", seg(name)))).await.map(|_| ())
-    }
-
-    pub async fn update_proxy_provider(&self, name: &str) -> Result<()> {
-        self.send(self.req(&self.http, Method::PUT, &format!("/providers/proxies/{}", seg(name)))).await.map(|_| ())
     }
 
     /// Streams newline-delimited JSON (`/traffic`, `/memory`, `/logs`) into a

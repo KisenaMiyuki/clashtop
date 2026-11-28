@@ -76,33 +76,37 @@ fn traffic(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
 
     let sx = ix + gw as i32 + 2;
     let sww = sw.saturating_sub(3);
-    let block = |g: &mut Canvas, y0: i32, rows: usize, arrow: &str, label: &str, color, val: f64, peak: f64, total: f64| {
-        let lines: Vec<Box<dyn Fn(&mut Canvas)>> = vec![
-            Box::new(move |g: &mut Canvas| {
-                g.line(sx, y0, sww, &[pb(format!("{arrow} "), color), pb(t(label), g.t.title)]);
-            }),
-            Box::new(move |g: &mut Canvas| {
-                g.line(sx, y0 + 1, sww, &[pb(format!("  {}", fmt_speed(val)), g.t.title)]);
-            }),
-            Box::new(move |g: &mut Canvas| {
-                let v = fmt_speed(peak);
-                g.tx(sx, y0 + 2, &text::fit_left(&format!("  {}", t("peak")), sww.saturating_sub(text::width(&v) + 1)), g.t.dim, false);
-                g.rline(sx, y0 + 2, sww, &[p(v, g.t.fg)]);
-            }),
-            Box::new(move |g: &mut Canvas| {
-                let v = fmt_bytes(total, 2);
-                g.tx(sx, y0 + 3, &text::fit_left(&format!("  {}", t("total")), sww.saturating_sub(text::width(&v) + 1)), g.t.dim, false);
-                g.rline(sx, y0 + 3, sww, &[p(v, g.t.fg)]);
-            }),
-        ];
-        for f in lines.iter().take(rows) {
-            f(g);
-        }
-    };
     let (cu, cd) = (crate::theme::grad(&g.t.g_up, 1.0), crate::theme::grad(&g.t.g_down, 1.0));
     let last = |v: &[f64]| v.last().copied().unwrap_or(0.0);
-    block(g, iy, hu, "▲", "upload", cu, last(&up), app.peak_up, app.traffic.up_total as f64);
-    block(g, iy + hu as i32, hd, "▼", "download", cd, last(&down), app.peak_down, app.traffic.down_total as f64);
+    let s = Side { x: sx, w: sww };
+    s.draw(g, iy, hu, ("▲", "upload", cu), [last(&up), app.peak_up, app.traffic.up_total as f64]);
+    s.draw(g, iy + hu as i32, hd, ("▼", "download", cd), [last(&down), app.peak_down, app.traffic.down_total as f64]);
+}
+
+/// The figures beside one half of the traffic graph, as many rows as fit.
+struct Side {
+    x: i32,
+    w: usize,
+}
+
+impl Side {
+    fn draw(&self, g: &mut Canvas, y0: i32, rows: usize, head: (&str, &str, crate::theme::Rgb), [val, peak, total]: [f64; 3]) {
+        let (sx, sww) = (self.x, self.w);
+        let (arrow, label, color) = head;
+        if rows > 0 {
+            g.line(sx, y0, sww, &[pb(format!("{arrow} "), color), pb(t(label), g.t.title)]);
+        }
+        if rows > 1 {
+            g.line(sx, y0 + 1, sww, &[pb(format!("  {}", fmt_speed(val)), g.t.title)]);
+        }
+        for (i, (id, v)) in [("peak", fmt_speed(peak)), ("total", fmt_bytes(total, 2))].into_iter().enumerate() {
+            let yy = y0 + 2 + i as i32;
+            if rows > 2 + i {
+                g.tx(sx, yy, &text::fit_left(&format!("  {}", t(id)), sww.saturating_sub(text::width(&v) + 1)), g.t.dim, false);
+                g.rline(sx, yy, sww, &[p(v, g.t.fg)]);
+            }
+        }
+    }
 }
 
 fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
@@ -230,27 +234,23 @@ fn profile_mini(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         }
         return;
     };
-    let mut lines: Vec<Box<dyn Fn(&mut Canvas, i32)>> = vec![
-        Box::new(|g, yy| {
-            g.line(ix, yy, iw, &[p("● ", g.t.ok), pb(pr.name.clone(), g.t.title)]);
-        }),
-        Box::new(|g, yy| usage_meter(g, ix, yy, iw, pr.used(), pr.total)),
-        Box::new(|g, yy| {
-            let mut parts = vec![p(format!("{} ", t("expires")), g.t.dim)];
-            parts.extend(expiry_parts(g, pr.expire));
-            g.line(ix, yy, iw, &parts);
-        }),
-        Box::new(|g, yy| {
-            let parts = match &pr.error {
-                Some(e) => vec![p(format!("✗ {e}"), g.t.err)],
-                None => vec![p(format!("{} ", t("updated")), g.t.dim), p(ago(pr.updated), g.t.fg)],
-            };
-            g.line(ix, yy, iw, &parts);
-        }),
-    ];
-    let n = lines.len().min(ih);
-    for (i, f) in lines.drain(..n).enumerate() {
-        f(g, y + 1 + i as i32);
+    if ih > 0 {
+        g.line(ix, y + 1, iw, &[p("● ", g.t.ok), pb(pr.name.clone(), g.t.title)]);
+    }
+    if ih > 1 {
+        usage_meter(g, ix, y + 2, iw, pr.used(), pr.total);
+    }
+    if ih > 2 {
+        let mut parts = vec![p(format!("{} ", t("expires")), g.t.dim)];
+        parts.extend(expiry_parts(g, pr.expire));
+        g.line(ix, y + 3, iw, &parts);
+    }
+    if ih > 3 {
+        let parts = match &pr.error {
+            Some(e) => vec![p(format!("✗ {e}"), g.t.err)],
+            None => vec![p(format!("{} ", t("updated")), g.t.dim), p(ago(pr.updated), g.t.fg)],
+        };
+        g.line(ix, y + 4, iw, &parts);
     }
     let mut yy = y + 6;
     for o in &app.profiles.profiles {

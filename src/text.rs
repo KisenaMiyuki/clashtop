@@ -90,14 +90,6 @@ pub fn plain(s: &str) -> String {
         .collect()
 }
 
-/// Country code of the first flag in a name, if any.
-pub fn flag_code(s: &str) -> Option<String> {
-    glyphs(s).into_iter().find_map(|g| match g {
-        Glyph::Badge([a, b]) => Some(format!("{a}{b}")),
-        _ => None,
-    })
-}
-
 /// Cuts to at most `w` cells, ending in `…` when something was cut. Never
 /// splits a wide character.
 pub fn truncate(s: &str, w: usize) -> String {
@@ -258,7 +250,6 @@ mod tests {
     #[test]
     fn plain_form() {
         assert_eq!(plain("🇭🇰 香港 01"), "HK 香港 01");
-        assert_eq!(flag_code("x 🇯🇵"), Some("JP".into()));
     }
 
     #[test]

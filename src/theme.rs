@@ -137,11 +137,6 @@ impl Palette {
     pub fn c(&self, rgb: Rgb) -> Color {
         if self.truecolor { Color::Rgb(rgb.0, rgb.1, rgb.2) } else { Color::Indexed(to_256(rgb)) }
     }
-
-    /// A point along a three-stop gradient, `f` from 0 to 1.
-    pub fn grad(&self, stops: &[Rgb; 3], f: f64) -> Color {
-        self.c(grad(stops, f))
-    }
 }
 
 pub fn grad(stops: &[Rgb; 3], f: f64) -> Rgb {

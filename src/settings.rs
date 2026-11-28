@@ -242,10 +242,6 @@ impl Settings {
         lookup(&self.doc, key).is_some()
     }
 
-    fn get(&self, key: &str) -> Value {
-        lit(&self.literal(key))
-    }
-
     fn derive(&mut self) {
         self.problems.clear();
         let d = Values::defaults();
@@ -368,27 +364,11 @@ impl Settings {
         Ok(format!("{key} = {}", if key == "controller.secret" { "\"••••••••\"".to_string() } else { literal.to_string() }))
     }
 
-    pub fn set_bool(&mut self, key: &str, v: bool) -> Result<String> {
-        self.set(key, if v { "true" } else { "false" })
-    }
-
+    #[cfg(test)]
     pub fn set_str(&mut self, key: &str, v: &str) -> Result<String> {
         self.set(key, &Value::from(v).to_string())
     }
 
-    pub fn reset(&mut self, key: &str) -> Result<String> {
-        self.set(key, default_literal(key))
-    }
-
-    pub fn exists(&self) -> bool {
-        self.loaded_text.is_some()
-    }
-
-    /// Current value for display in the settings window: the label of a
-    /// matching preset, else the literal.
-    pub fn value_of(&self, key: &str) -> Value {
-        self.get(key)
-    }
 }
 
 /// Puts a value at a dotted key, keeping the style the file already uses.
@@ -481,10 +461,6 @@ impl Values {
     pub fn refresh_label(&self) -> String {
         let s = self.refresh_ms as f64 / 1000.0;
         if self.refresh_ms % 1000 == 0 { format!("{}s", self.refresh_ms / 1000) } else { format!("{s:.1}s") }
-    }
-
-    pub fn controller_url(&self) -> String {
-        format!("http://{}", self.controller)
     }
 
     pub fn proxy_host(&self) -> String {

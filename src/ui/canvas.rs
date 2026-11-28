@@ -2,7 +2,6 @@
 //! string is measured with [`crate::text::width`], so borders never shift.
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 
 use crate::text::{self, Glyph};
@@ -26,13 +25,6 @@ pub fn pb(text: impl Into<String>, fg: Rgb) -> Part {
 
 pub fn parts_width(parts: &[Part]) -> usize {
     parts.iter().map(|p| text::width(&p.text)).sum()
-}
-
-/// Mouse targets registered while drawing.
-#[derive(Debug, Clone)]
-pub struct Hit<A> {
-    pub area: Rect,
-    pub action: A,
 }
 
 pub struct Canvas<'a> {
@@ -59,6 +51,7 @@ impl<'a> Canvas<'a> {
         x >= 0 && y >= 0 && (x as u16) < self.w && (y as u16) < self.h
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// Puts one cell. A wide character also claims the cell to its right;
     /// overwriting half of a wide character blanks the other half.
     pub fn put(&mut self, x: i32, y: i32, ch: char, cw: usize, fg: Option<Rgb>, bg: Option<Rgb>, bold: bool) {
@@ -256,6 +249,7 @@ impl<'a> Canvas<'a> {
         (cx + 1 - x) as usize
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// A box with a title, right-side segments and bottom key hints. Segments
     /// that don't fit are dropped from the end, never drawn over the border.
     pub fn boxed(&mut self, x: i32, y: i32, w: u16, h: u16, col: Rgb, title: &[Part], o: BoxOpts) {
@@ -428,6 +422,7 @@ pub fn scroll_to(sel: usize, vis: usize, len: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::layout::Rect;
     use crate::theme::{DEFAULT, Palette};
 
     fn row(buf: &Buffer, y: u16) -> String {
