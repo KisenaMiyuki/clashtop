@@ -7,5 +7,6 @@ mod theme;
 mod time;
 mod platform;
 mod core;
+mod profiles;
 
 fn main() {}
