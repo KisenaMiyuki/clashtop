@@ -1,7 +1,6 @@
 //! What kind of machine clashtop runs on, and how it is wired to the network.
 
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -59,18 +58,39 @@ fn default_route() -> Option<(String, String)> {
     None
 }
 
+/// IPv4 address and prefix length of an interface, from getifaddrs.
 fn address_of(iface: &str) -> String {
-    let out = Command::new("ip").args(["-4", "-o", "addr", "show", "dev", iface]).output();
-    if let Ok(o) = out {
-        let s = String::from_utf8_lossy(&o.stdout);
-        let mut it = s.split_whitespace();
-        while let Some(w) = it.next() {
-            if w == "inet" {
-                return it.next().unwrap_or("").to_string();
-            }
+    let mut out = String::new();
+    // SAFETY: getifaddrs allocates a list we only read and then free.
+    unsafe {
+        let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut head) != 0 {
+            return out;
         }
+        let mut cur = head;
+        while !cur.is_null() {
+            let ifa = &*cur;
+            cur = ifa.ifa_next;
+            if ifa.ifa_addr.is_null() || (*ifa.ifa_addr).sa_family as i32 != libc::AF_INET {
+                continue;
+            }
+            let name = std::ffi::CStr::from_ptr(ifa.ifa_name).to_string_lossy();
+            if name != iface {
+                continue;
+            }
+            let addr = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+            let ip = std::net::Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
+            let prefix = if ifa.ifa_netmask.is_null() {
+                32
+            } else {
+                u32::from_be((*(ifa.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr).count_ones()
+            };
+            out = format!("{ip}/{prefix}");
+            break;
+        }
+        libc::freeifaddrs(head);
     }
-    String::new()
+    out
 }
 
 fn wsl_mirrored() -> bool {
