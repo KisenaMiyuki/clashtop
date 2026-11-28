@@ -23,7 +23,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use crossterm::event::{DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture, Event, EventStream, KeyEventKind};
 use crossterm::execute;
-use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
+use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
 use futures_util::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -109,7 +109,7 @@ type Term = Terminal<CrosstermBackend<io::Stdout>>;
 fn setup() -> Result<Term> {
     enable_raw_mode()?;
     let mut out = io::stdout();
-    execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange)?;
+    execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange, Clear(ClearType::All))?;
     Ok(Terminal::new(CrosstermBackend::new(out))?)
 }
 
@@ -169,8 +169,9 @@ async fn event_loop(term: &mut Term, paths: Paths) -> Result<()> {
             drop(events);
             restore();
             let ok = run_external(&ext);
+            // a new terminal: its first frame redraws every cell (no cursor query, which the
+            // old event reader could swallow)
             *term = setup()?;
-            term.clear()?;
             events = EventStream::new();
             match ext {
                 External::Editor { then, .. } => actions::after_edit(&mut app, then),
