@@ -8,5 +8,6 @@ mod time;
 mod platform;
 mod core;
 mod profiles;
+mod confgen;
 
 fn main() {}
