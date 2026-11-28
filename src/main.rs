@@ -4,5 +4,6 @@ mod paths;
 mod settings;
 mod text;
 mod theme;
+mod time;
 
 fn main() {}
