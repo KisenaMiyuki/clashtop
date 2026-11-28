@@ -190,6 +190,7 @@ pub enum External {
 #[derive(Debug, Clone)]
 pub enum AfterEdit {
     Overrides(String),
+    Rules(String),
     Settings,
 }
 
@@ -439,15 +440,6 @@ impl App {
     /// The policy of the final MATCH rule: where traffic goes by default in rule mode.
     pub fn match_policy(&self) -> Option<String> {
         self.rules.iter().rev().find(|r| r.kind.eq_ignore_ascii_case("match")).map(|r| r.proxy.clone())
-    }
-
-    /// The default route for the current mode.
-    pub fn default_route(&self) -> Option<String> {
-        match self.mode().as_str() {
-            "global" => Some("GLOBAL".into()),
-            "direct" => Some("DIRECT".into()),
-            _ => self.match_policy(),
-        }
     }
 
     fn order_groups(&mut self) {

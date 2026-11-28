@@ -595,13 +595,26 @@ pub fn edit_overrides(app: &mut App) {
     app.external = Some(External::Editor { file, then: AfterEdit::Overrides(name) });
 }
 
+/// The active profile's custom rules in $EDITOR; saving regenerates and reloads.
+pub fn edit_rules(app: &mut App) {
+    let Some(name) = app.active_profile() else {
+        app.toast(t("no-profile-yet"), true);
+        return;
+    };
+    let file = app.paths.custom_rules(&name);
+    if !file.exists() {
+        let _ = crate::paths::write_atomic(&file, crate::confgen::RULES_TEMPLATE.as_bytes());
+    }
+    app.external = Some(External::Editor { file, then: AfterEdit::Rules(name) });
+}
+
 pub fn edit_settings(app: &mut App) {
     app.external = Some(External::Editor { file: app.paths.settings(), then: AfterEdit::Settings });
 }
 
 pub fn after_edit(app: &mut App, then: AfterEdit) {
     match then {
-        AfterEdit::Overrides(name) => {
+        AfterEdit::Rules(name) | AfterEdit::Overrides(name) => {
             if app.profiles.active.as_deref() == Some(name.as_str()) {
                 app.regenerate(true);
                 app.toast(t("reloaded"), false);

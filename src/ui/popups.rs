@@ -128,7 +128,7 @@ pub fn help(g: &mut Canvas, app: &App) {
         (Screen::Profiles, ("profiles", vec![("a", "add"), ("u U", "update-one-all"), ("enter", "use"), ("x", "delete"), ("e", "edit-in-editor")])),
         (Screen::Conns, ("connections", vec![("d D", "close-one-close-all"), ("space", "pause"), ("←→", "sort"), ("/", "filter")])),
         (Screen::Logs, ("logs", vec![("l", "level"), ("space", "pause"), ("/", "search"), ("c", "clear"), ("G", "follow")])),
-        (Screen::Rules, ("rules", vec![("tab", "panel"), ("u U", "update-provider-all"), ("/", "filter")])),
+        (Screen::Rules, ("rules", vec![("e", "edit-in-editor"), ("tab", "panel"), ("u U", "update-provider-all"), ("/", "filter")])),
     ];
     let w = (g.w - 4).min(78);
     let lines = |s: &[&Sec]| s.iter().map(|x| x.1.len() + 2).sum::<usize>().saturating_sub(1);

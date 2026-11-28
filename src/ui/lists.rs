@@ -508,7 +508,7 @@ pub fn rules(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         .collect();
     let custom = app.active_profile().map(|p| crate::confgen::custom_rules(&app.paths, &p).map(|v| v.len()).unwrap_or(0)).unwrap_or(0);
     let mode = app.mode();
-    let bottom = filter_bottom(g, app, Screen::Rules, &rl.filter, vec![key(g, "tab", "panel"), key(g, "/", "filter")]);
+    let bottom = filter_bottom(g, app, Screen::Rules, &rl.filter, vec![key(g, "e", "edit-in-editor"), key(g, "tab", "panel"), key(g, "/", "filter")]);
     g.boxed(x, y, lw, h, g.t.box_rule, &ttl(g, &t("rules"), Some(6)), BoxOpts {
         right: vec![
             vec![p(format!("{} ", t("mode")), g.t.dim), pb(crate::actions::mode_name(&mode), mode_color(g, &mode))],

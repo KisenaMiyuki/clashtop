@@ -287,6 +287,7 @@ fn screen_key(app: &mut App, k: KeyEvent) {
                 KeyCode::PageUp => app.rl.sel = step(app.rl.sel, rn, -page),
                 KeyCode::PageDown => app.rl.sel = step(app.rl.sel, rn, page),
                 KeyCode::Tab | KeyCode::BackTab => app.rl.providers_focus = !app.rl.providers_focus,
+                KeyCode::Char('e') => act::edit_rules(app),
                 KeyCode::Char('u') => act::update_rule_providers(app, false),
                 KeyCode::Char('U') => act::update_rule_providers(app, true),
                 KeyCode::Char('/') => app.input = Some(Input { for_: InputFor::Filter(Screen::Rules), text: app.rl.filter.clone() }),
