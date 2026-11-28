@@ -199,6 +199,15 @@ impl<'a> Canvas<'a> {
     pub fn fill(&mut self, x: i32, y: i32, w: u16, h: u16) {
         let (fg, bg) = (self.col(self.t.fg), self.col(self.t.bg));
         for j in y..y + h as i32 {
+            // a wide character cut by either edge loses its other half too, or the
+            // terminal would still draw it across the edge
+            if self.inside(x, j) && x > 0 && self.buf[(x as u16, j as u16)].symbol() == SKIP {
+                self.buf[(x as u16 - 1, j as u16)].set_symbol(" ");
+            }
+            let r = x + w as i32;
+            if self.inside(r, j) && self.buf[(r as u16, j as u16)].symbol() == SKIP {
+                self.buf[(r as u16, j as u16)].set_symbol(" ");
+            }
             for i in x..x + w as i32 {
                 if self.inside(i, j) {
                     let cell = &mut self.buf[(i as u16, j as u16)];
@@ -436,6 +445,19 @@ mod tests {
         assert_eq!(text::width(&row(&buf, 1)), 20);
         assert!(row(&buf, 1).ends_with("│"));
         assert!(row(&buf, 1).starts_with("│HK 香港"));
+    }
+
+    #[test]
+    fn box_over_wide_text_keeps_its_border() {
+        let pal = Palette { t: &DEFAULT, truecolor: true };
+        let mut buf = Buffer::empty(Rect::new(0, 0, 12, 3));
+        let mut c = Canvas::new(&mut buf, &pal);
+        c.tx(0, 1, "バックグラウンド", DEFAULT.fg, false);
+        // the box edge at x = 5 lands on the right half of グ (cells 4-5)
+        c.frame(5, 0, 5, 3, DEFAULT.fg);
+        let r = row(&buf, 1);
+        assert_eq!(text::width(&r), 12, "{r:?}");
+        assert!(r.starts_with("バッ │   │"), "{r:?}");
     }
 
     #[test]
