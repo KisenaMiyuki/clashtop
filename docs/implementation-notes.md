@@ -299,7 +299,8 @@ Why not embed it:
 | Offline import | No network or GitHub unreachable | `clashtop core install <file>` installs a release file the user brought |
 
 - **First download without a proxy.** Users often install a proxy client because GitHub is hard to reach. The download respects `https_proxy` and similar variables, and a `core.download_mirror` setting accepts a URL prefix for a GitHub mirror. On failure, clashtop explains the offline import.
-- **Verify before use:** check the file against the release's published checksums. Still to confirm which checksums or signatures mihomo's releases actually publish.
+- **Verify before use. Decided after checking mihomo's release workflow** (`.github/workflows/build.yml`): stable releases publish no checksum file, and only the rolling `Prerelease-Alpha` release gets a `checksums.txt` (sha256sum format); nothing is signed. clashtop takes the SHA-256 from GitHub's own asset `digest` field in the releases API, falls back to `checksums.txt` when the release has one, and refuses to install a download it can't verify. `clashtop core install FILE` prints the file's SHA-256 so an offline user can compare it by hand.
+- **Release file names** follow mihomo's build matrix: `mihomo-linux-<arch>-<tag>.gz`, where `<arch>` is `amd64-v1`/`-v2`/`-v3` (picked from the CPU flags in `/proc/cpuinfo`), `arm64`, `armv7`, and so on.
 - **Offline-friendly release (optional):** a tarball with clashtop and mihomo as two separate files, plus mihomo's license and a source link. clashtop installs the core from it on first run. Shipping this tarball makes the project a distributor of the mihomo binary, so the GPL source offer applies to that tarball.
 
 ## Core process
@@ -373,37 +374,38 @@ Why not embed it:
 - **`check_locales.py`** parses every file with `fluent.syntax` and compares ids and variables with English. It exits non-zero on any difference, so it can run in CI.
 - **`zh-x-meow` needs a bundle locale:** plural and number-format libraries don't accept the private-use tag (Python's Babel rejects it, and Rust's `unic-langid` doesn't parse `-x-`). The app keeps `zh-x-meow` as the language name and folder, but creates the Fluent bundle with locale `zh-Hans`. Its fallback chain is zh-x-meow → zh-Hans → en.
 
-## MVP plan (proposed)
+## MVP status
 
-The goal: a daily-usable replacement for FlClash on WSL2. This scope is a proposal and not yet confirmed.
+The first implementation is in `src/`. It targets the scope below; the mockup still shows the full design.
 
-| In the MVP | Later |
+| Built | Later |
 | --- | --- |
-| Core manager: managed download, systemd user service with background fallback, start and stop (s), restart | Root service and lingering on servers |
-| Profiles: add and update subscriptions, overrides layer, generate `run/config.yaml`, data usage and expiry | Copying rules between profiles, local profile files |
-| Dashboard: traffic graph, core card, proxy groups, WSL card | Exit IP and ASN, top hosts, latency graph |
-| Proxies: choose a node, test a group, filter | Pinning groups |
-| Connections: live table, close one or all | Add a rule from a connection |
-| Logs: stream, level filter | Search |
-| Mode popup; TUN toggle with preflight and the setcap popup | Desktop system proxy, native-Linux variants |
-| `settings.toml` read and write, minimal options window | File view, hand-edited file handling, text input fields |
-| Default theme, English, Fluent set up from day one | Other themes and languages, tinted badges, 256-color overrides |
+| Core manager: managed download with SHA-256 check, offline install, systemd user service with background fallback, start and stop (`s`), restart (`r`), upgrade button in settings, capability popup after an upgrade when TUN is on | Root service and lingering on servers |
+| Profiles: add, update, update all, delete, scheduled updates, usage and expiry from `subscription-userinfo`, overrides in `$EDITOR`, `run/config.yaml` from the three layers | Local profile files, copying rules between profiles |
+| Dashboard: traffic graph with shared or separate scales, core card, profile card, proxy groups (summary when they don't fit), network card for WSL, desktop and server, top hosts | Exit IP and ASN, latency graph, pinned groups |
+| Proxies: choose a node, test a group, filter, node order setting | Pinning groups |
+| Connections: live table with windowed speeds, sort, filter, pause, close one or all (with confirmation), details pane | Add a rule from a connection |
+| Logs: stream, level filter, search filter, pause, follow | |
+| Rules: rule table, custom rules marked and edited in `$EDITOR` (`e`), rule providers with update, proxy providers | The rule form with type and policy selectors, dry run |
+| Mode popup; TUN toggle with preflight, read-back check and the setcap popup | Desktop system proxy (`P`, `sys ●`), other-VPN warning beyond the network card row |
+| Settings window, options view: choices, text fields with live validation, the core button; settings.toml read and written with `toml_edit` | The settings.toml file view, problem fixing (rename, remove), theme picker with swatches |
+| Five built-in themes, truecolor with 256-color fallback; all six languages through Fluent | User theme files, tinted country badges, hand-picked 256-color overrides |
 
-Build order, each step usable on its own:
+Checked against mihomo's source (`Meta` branch, v1.19.34, `hub/route`) before coding:
 
-1. Connect to a running mihomo and show live data (read-only).
-2. Act on it: choose a node, switch mode, close connections.
-3. Core manager and profiles, so no other client or hand-written config is needed.
-4. TUN.
+- **Live data.** `/traffic`, `/memory` and `/logs` stream newline-delimited JSON over plain HTTP when the request isn't a WebSocket upgrade, so clashtop needs no WebSocket client. `/connections` without an upgrade returns one snapshot; clashtop polls it once per refresh step.
+- **Connection counters move in bursts** (they update as mihomo copies buffers), so a single snapshot-to-snapshot difference often reads zero. Speeds are measured over a three-second window instead.
+- **`/logs` sends every line at the requested level and above.** clashtop subscribes once at `debug` and filters by level itself, so changing the level needs no reconnect.
+- **Reloading takes a path, not the config itself.** `PUT /configs?force=true` with `{"path": …}` only accepts files inside mihomo's home directory (`-d`) or `SAFE_PATHS`. clashtop runs mihomo with `-d ~/.local/share/clashtop/run` and generates `run/config.yaml` there.
+- **Delay tests:** `GET /proxies/{name}/delay` and `GET /group/{name}/delay` both take `url` and `timeout` (ms); a timeout answers 504, a failure 503. Names in paths must be percent-encoded, flags and slashes included.
+- **`PUT /proxies/{group}`** only works on Selector groups; others answer 400 `Must be a Selector`, which the Proxies screen explains before calling.
 
-Before coding starts:
+Decisions made while building:
 
-- [ ] Choose the repository for the code.
-- [ ] Confirm this MVP scope.
-- [ ] Choose clashtop's license (suggested: MIT or Apache-2.0).
-- [ ] Verify every mihomo API call used in the mockup against current mihomo docs and a running core.
-- [ ] Confirm which checksums or signatures mihomo's releases publish.
-- [ ] Export the translations into Fluent files: done (\`clashtop-locales.zip\`, 590 messages × 6 languages, checked with \`fluent.syntax\` and \`fluent.runtime\`). Still to do: commit them to the repository.
+- **Profile list:** `~/.local/share/clashtop/profiles.json`, private to the user, because it holds subscription URLs and changes with every update. The downloaded configs sit beside it in `profiles/`.
+- **Generated config:** with the bind address on loopback, `allow-lan` is off and `bind-address` is left out, which keeps mihomo on 127.0.0.1. Ports a subscription sets (`port`, `socks-port`, …) are dropped so they can't clash with `proxy.port`. Missing TUN options get `stack: mixed`, `auto-route`, `auto-detect-interface` and `dns-hijack: any:53`.
+- **Whose core:** clashtop only stops or restarts a core it started (its systemd unit, or the process in its pid file whose executable matches). A mihomo started some other way shows as `external` and is left alone. Zombie processes are ignored when looking for a running core.
+- **Text tools:** `$EDITOR` and `sudo setcap` get the terminal to themselves: the event reader is dropped while they run, and the screen is fully redrawn afterwards.
 
 ## Open questions
 
