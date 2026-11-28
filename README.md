@@ -2,6 +2,8 @@
 
 A btop-style terminal UI for [mihomo](https://github.com/MetaCubeX/mihomo): manage subscriptions, choose proxies and watch traffic from one keyboard-driven screen. Linux first, with WSL2 as the main target.
 
+![clashtop's dashboard at 120×36, with mihomo running and two downloads in progress](docs/screenshot.png)
+
 **Status: MVP.** clashtop runs mihomo, switches subscriptions, picks nodes and shows live traffic, connections and logs. The [implementation notes](docs/implementation-notes.md#mvp-status) list what is in and what comes next.
 
 ## Build and install
