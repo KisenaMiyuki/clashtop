@@ -1,3 +1,4 @@
+mod i18n;
 mod paths;
 mod settings;
 mod text;
