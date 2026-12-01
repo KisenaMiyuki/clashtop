@@ -244,28 +244,80 @@ pub fn start(sup: Supervisor, bin: &Path, paths: &Paths) -> Result<()> {
 
 pub fn stop(sup: Supervisor, bin: &Path, paths: &Paths) -> Result<()> {
     match sup {
-        Supervisor::Systemd => systemctl(&["stop", UNIT]).map(|_| ()),
+        Supervisor::Systemd => {
+            if !unit_active() {
+                bail!("{UNIT} isn't running");
+            }
+            systemctl(&["stop", UNIT]).map(|_| ())
+        }
         Supervisor::Background => {
-            let Some(pid) = background_pid(paths, bin) else {
-                let _ = std::fs::remove_file(paths.pid_file());
-                return Ok(());
-            };
-            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
-            for _ in 0..30 {
-                std::thread::sleep(Duration::from_millis(100));
-                // reaps it when this clashtop started it; harmless otherwise
-                unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
-                if !alive(pid) {
-                    break;
-                }
+            if !stop_background(bin, paths)? {
+                bail!("no mihomo started by clashtop is running");
             }
-            if alive(pid) {
-                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-                unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
-            }
-            let _ = std::fs::remove_file(paths.pid_file());
             Ok(())
         }
+    }
+}
+
+/// Stops the process in the pid file; false when there was none to stop.
+fn stop_background(bin: &Path, paths: &Paths) -> Result<bool> {
+    let Some(pid) = background_pid(paths, bin) else {
+        let _ = std::fs::remove_file(paths.pid_file());
+        return Ok(false);
+    };
+    unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(100));
+        // reaps it when this clashtop started it; harmless otherwise
+        unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
+        if !alive(pid) {
+            break;
+        }
+    }
+    if alive(pid) {
+        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) };
+    }
+    let _ = std::fs::remove_file(paths.pid_file());
+    Ok(true)
+}
+
+pub fn unit_active() -> bool {
+    Command::new("systemctl").args(["--user", "is-active", "--quiet", UNIT]).status().is_ok_and(|s| s.success())
+}
+
+/// Whether the core clashtop started is still alive (it can exit right after
+/// starting, for example when a port is taken).
+pub fn ours_alive(sup: Supervisor, bin: &Path, paths: &Paths) -> bool {
+    match sup {
+        Supervisor::Systemd => unit_active(),
+        Supervisor::Background => background_pid(paths, bin).is_some(),
+    }
+}
+
+/// The last error mihomo logged, from its log file or the unit's journal.
+pub fn last_error(sup: Supervisor, paths: &Paths) -> Option<String> {
+    let text = match sup {
+        Supervisor::Background => std::fs::read_to_string(paths.core_log()).ok()?,
+        Supervisor::Systemd => {
+            let o = Command::new("journalctl").args(["--user", "-u", UNIT, "-n", "40", "-o", "cat", "--no-pager"]).output().ok()?;
+            String::from_utf8_lossy(&o.stdout).into_owned()
+        }
+    };
+    text.lines().rev().take(60).find(|l| l.contains("level=fatal") || l.contains("level=error")).map(|l| {
+        // time="…" level=error msg="the message"
+        match l.split_once("msg=") {
+            Some((_, m)) => m.trim().trim_matches('"').replace("\\\"", "\""),
+            None => l.trim().to_string(),
+        }
+    })
+}
+
+/// Something already listens on this address (`host:port`).
+pub fn port_in_use(addr: &str) -> bool {
+    match std::net::TcpListener::bind(addr) {
+        Ok(_) => false,
+        Err(e) => e.kind() == std::io::ErrorKind::AddrInUse,
     }
 }
 
@@ -276,7 +328,7 @@ pub fn restart(sup: Supervisor, bin: &Path, paths: &Paths) -> Result<()> {
             systemctl(&["restart", UNIT]).map(|_| ())
         }
         Supervisor::Background => {
-            stop(sup, bin, paths)?;
+            stop_background(bin, paths)?;
             start(sup, bin, paths)
         }
     }
@@ -446,6 +498,15 @@ mod tests {
         let paths = Paths { config: "/c".into(), data: "/d d".into(), state: "/s".into() };
         let u = unit_text(Path::new("/d d/core/mihomo"), &paths);
         assert!(u.contains("ExecStart=\"/d d/core/mihomo\" -d \"/d d/run\" -f \"/d d/run/config.yaml\""), "{u}");
+    }
+
+    #[test]
+    fn port_check() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        assert!(port_in_use(&addr));
+        drop(l);
+        assert!(!port_in_use(&addr));
     }
 
     #[test]
