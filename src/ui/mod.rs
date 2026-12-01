@@ -236,8 +236,20 @@ fn footer(g: &mut Canvas, app: &App) {
     }
     if let Some(toast) = &app.toast {
         let room = w.saturating_sub(hw + left + 6);
-        if room > 8 {
-            g.line(left as i32 + 4, y, room, &[p("» ", g.t.hi), p(toast.text.clone(), if toast.err { g.t.err } else { g.t.title })]);
+        let color = if toast.err { g.t.err } else { g.t.title };
+        if text::width(&toast.text) + 2 <= room {
+            g.line(left as i32 + 4, y, room, &[p("» ", g.t.hi), p(toast.text.clone(), color)]);
+        } else {
+            // too long for the footer: a box above it, wrapped, so nothing is cut off
+            let bw = w.saturating_sub(4).min(72).min(text::width(&toast.text) + 6).max(20);
+            let lines = settings_view::wrap(&toast.text, bw - 4);
+            let bh = (lines.len() + 2).min(g.h as usize - 3);
+            let (bx, by) = ((w - bw) as i32 - 1, y - bh as i32);
+            let col = if toast.err { g.t.err } else { g.t.box_pop };
+            g.frame(bx, by, bw as u16, bh as u16, col);
+            for (i, l) in lines.iter().take(bh - 2).enumerate() {
+                g.tx(bx + 2, by + 1 + i as i32, l, color, false);
+            }
         }
     }
 }
