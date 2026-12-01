@@ -376,7 +376,7 @@ Why not embed it:
 
 ## MVP status
 
-The first implementation is in `src/`. It targets the scope below; the mockup still shows the full design.
+The first implementation is in `src/`. It targets the scope below; the mockup still shows the full design. Work after the MVP is ordered in the [roadmap](roadmap.md).
 
 | Built | Later |
 | --- | --- |
