@@ -218,6 +218,7 @@ pub enum Msg {
     TunApplied(bool, Result<bool, String>),
     Upgraded(Result<String, String>),
     CoreActed,
+    Net(Box<NetInfo>),
 }
 
 pub const HIST: usize = 600;
@@ -396,6 +397,27 @@ impl App {
 
     pub fn mode(&self) -> String {
         self.configs.as_ref().map(|c| c.mode.to_lowercase()).filter(|m| !m.is_empty()).unwrap_or_else(|| self.settings.v.mode.clone())
+    }
+
+    /// mihomo answers on the controller address but clashtop didn't start it:
+    /// another client, a core started by hand, or, in mirrored WSL, a proxy
+    /// client on Windows (Windows and WSL share localhost there).
+    pub fn core_external(&self) -> bool {
+        self.online && !self.core.ours
+    }
+
+    /// Why s and r won't touch an external core.
+    pub fn external_core_message(&self) -> String {
+        let mut m = t("core-not-started-by-clashtop");
+        if self.net.wsl_mirrored {
+            m = format!("{m} · {}", t("core-external-windows-hint"));
+        }
+        m
+    }
+
+    /// The name of mihomo's own TUN device, which isn't someone else's TUN.
+    pub fn own_tun_device(&self) -> String {
+        self.configs.as_ref().map(|c| c.tun.device.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| "Meta".into())
     }
 
     pub fn tun_on(&self) -> bool {
@@ -588,6 +610,7 @@ impl App {
             Msg::TunPreflight(r) => self.on_tun_preflight(r),
             Msg::TunApplied(want, r) => self.on_tun_applied(want, r),
             Msg::Upgraded(r) => self.on_upgraded(r),
+            Msg::Net(n) => self.net = *n,
             Msg::CoreActed => {
                 self.check_core();
                 self.ctl.poke.notify_one();
@@ -693,6 +716,7 @@ impl App {
         self.last_core_check = Instant::now();
         let paths = self.paths.clone();
         let core_path = self.settings.v.core_path.clone();
+        let platform = self.platform;
         let tx = self.tx.clone();
         let known_version = self.core.bin.clone().zip(self.core.version.clone());
         tokio::task::spawn_blocking(move || {
@@ -718,6 +742,8 @@ impl App {
             let cap_file = bin.as_ref().and_then(|b| crate::core::file_has_net_admin(&b.path));
             let info = CoreInfo { bin, version, sup, status, ours, cap_proc, cap_file, latest: None, latest_err: None };
             let _ = tx.send(Msg::Core(Box::new(info)));
+            // interfaces come and go (TUN, VPNs), so the network card is re-read too
+            let _ = tx.send(Msg::Net(Box::new(crate::platform::gather(platform))));
         });
     }
 

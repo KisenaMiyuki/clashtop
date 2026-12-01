@@ -191,7 +191,11 @@ pub fn on_tun_applied(app: &mut App, want: bool, r: Result<bool, String>) {
             if let Some(c) = app.configs.as_mut() {
                 c.tun.enable = on;
             }
-            app.toast(t(if want { "tun-turned-on" } else { "tun-turned-off" }), false);
+            match app.net.foreign_tun(&app.own_tun_device()).filter(|_| want) {
+                // another proxy's TUN or a VPN (in mirrored WSL, often the Windows client's) is also up
+                Some(iface) => app.toast(tf("tun-double-proxy", &[("iface", (&iface).into())]), true),
+                None => app.toast(t(if want { "tun-turned-on" } else { "tun-turned-off" }), false),
+            }
         }
         Ok(_) => {
             app.tun_failed = want;
@@ -228,11 +232,12 @@ pub fn start_stop(app: &mut App) {
     if app.is_busy("core") {
         return;
     }
-    if app.online || app.core.status.running {
-        if !app.core.ours && app.core.status.running {
-            app.toast(t("core-not-started-by-clashtop"), true);
-            return;
-        }
+    if app.core_external() {
+        let m = app.external_core_message();
+        app.toast(m, true);
+        return;
+    }
+    if app.online || (app.core.status.running && app.core.ours) {
         app.popup = Some(Popup::Confirm(Confirm {
             text: t("confirm-stop-core"),
             note: Some(t("proxied-traffic-stops-until-it-starts-again")),
@@ -249,20 +254,69 @@ pub fn start_core(app: &mut App) {
         upgrade_core(app, true);
         return;
     };
+    // a taken port makes mihomo exit (or, worse, leaves another program answering)
+    if let Some(m) = taken_port(app) {
+        app.toast(m, true);
+        return;
+    }
     app.regenerate(false);
     let (sup, paths) = (app.core.sup, app.paths.clone());
     let tx = app.tx.clone();
     spawn_busy(app, "core", async move {
-        let r = tokio::task::spawn_blocking(move || crate::core::start(sup, &bin.path, &paths)).await;
-        let msg = match r {
-            Ok(Ok(())) => Msg::Toast(t(if sup == Supervisor::Systemd { "core-started-systemd" } else { "started-mihomo-as-a-background-process" }), false),
-            Ok(Err(e)) => Msg::Toast(format!("{e:#}"), true),
-            Err(e) => Msg::Toast(e.to_string(), true),
-        };
-        let _ = tx.send(msg);
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        let (b2, p2) = (bin.path.clone(), paths.clone());
+        let r = tokio::task::spawn_blocking(move || crate::core::start(sup, &b2, &p2)).await;
+        match r {
+            Ok(Ok(())) => {
+                // it can exit right after starting: say why instead of reporting success
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                let check = tokio::task::spawn_blocking(move || {
+                    (crate::core::ours_alive(sup, &bin.path, &paths), crate::core::last_error(sup, &paths), paths.core_log())
+                })
+                .await;
+                let msg = match check {
+                    Ok((true, ..)) | Err(_) => {
+                        Msg::Toast(t(if sup == Supervisor::Systemd { "core-started-systemd" } else { "started-mihomo-as-a-background-process" }), false)
+                    }
+                    Ok((false, Some(err), _)) => Msg::Toast(tf("core-exited", &[("error", (&err).into())]), true),
+                    Ok((false, None, log)) => {
+                        let log = if sup == Supervisor::Systemd {
+                            format!("journalctl --user -u {}", crate::core::UNIT)
+                        } else {
+                            crate::paths::Paths::pretty(&log)
+                        };
+                        Msg::Toast(tf("core-exited-see-log", &[("log", (&log).into())]), true)
+                    }
+                };
+                let _ = tx.send(msg);
+            }
+            Ok(Err(e)) => {
+                let _ = tx.send(Msg::Toast(format!("{e:#}"), true));
+            }
+            Err(e) => {
+                let _ = tx.send(Msg::Toast(e.to_string(), true));
+            }
+        }
         let _ = tx.send(Msg::CoreActed);
     });
+}
+
+/// The first of the core's ports something else already listens on, as a message.
+fn taken_port(app: &App) -> Option<String> {
+    let v = &app.settings.v;
+    let proxy = format!("{}:{}", if v.bind.contains(':') { format!("[{}]", v.bind) } else { v.bind.clone() }, v.port);
+    let ctrl_host = v.controller.rsplit_once(':').map(|(h, _)| h.trim_matches(['[', ']'])).unwrap_or("");
+    let local_ctrl = ctrl_host.is_empty()
+        || ctrl_host == "localhost"
+        || ctrl_host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    let mut checks = vec![(proxy, v.port.to_string(), "proxy.port")];
+    if local_ctrl {
+        let c = v.controller.replace("localhost", "127.0.0.1");
+        let port = c.rsplit(':').next().unwrap_or("").to_string();
+        checks.push((c, port, "controller.address"));
+    }
+    let (_, port, key) = checks.into_iter().find(|(addr, ..)| crate::core::port_in_use(addr))?;
+    let id = if app.net.wsl_mirrored { "port-in-use-mirrored" } else { "port-in-use" };
+    Some(tf(id, &[("port", (&port).into()), ("key", key.into())]))
 }
 
 pub fn stop_core(app: &mut App) {
@@ -286,8 +340,9 @@ pub fn restart_core(app: &mut App) {
         app.toast(t("no-core-found"), true);
         return;
     };
-    if app.core.status.running && !app.core.ours {
-        app.toast(t("core-not-started-by-clashtop"), true);
+    if app.core_external() || (app.core.status.running && !app.core.ours) {
+        let m = app.external_core_message();
+        app.toast(m, true);
         return;
     }
     app.regenerate(false);
@@ -408,7 +463,7 @@ pub fn close_all(app: &mut App, confirmed: bool) {
     }
     let n = app.conns.len();
     if !confirmed && app.settings.v.confirm_close_all {
-        app.popup = Some(Popup::Confirm(Confirm { text: tf("confirm-close-all", &[("count", n.into())]), note: None, action: Pending::CloseAll }));
+        app.popup = Some(Popup::Confirm(Confirm { text: tf("confirm-close-all-question", &[("count", n.into())]), note: None, action: Pending::CloseAll }));
         return;
     }
     app.conns.clear();
