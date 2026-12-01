@@ -494,7 +494,7 @@ setting-desc-ip-asn-token = Free token from ipinfo.io, used only when exit IP ne
 setting-desc-controller-address = Where clashtop reaches mihomo's API (external-controller). Change it if mihomo listens on another port, or runs on another machine.
 setting-desc-controller-secret = The secret mihomo asks for on every API call. Shown as dots; written to settings.toml, so keep that file private (mode 600).
 setting-desc-proxy-port = The HTTP and SOCKS port mihomo listens on. proxy.env and the generated config use it.
-setting-desc-proxy-bind = 127.0.0.1 keeps the proxy on this machine. On WSL, use the eth0 address or 0.0.0.0 to let Windows use it too.
+setting-desc-proxy-bind = 127.0.0.1 keeps the proxy on this machine. On WSL in NAT mode, use the eth0 address or 0.0.0.0 to let Windows use it too; in mirrored mode Windows already reaches 127.0.0.1.
 setting-desc-env-no-proxy = Hosts that skip the proxy, written to proxy.env as no_proxy. Separate them with commas; .example.com covers every subdomain.
 setting-desc-delay-url = The page each delay test requests through a node. Pick one that is fast from your nodes and not blocked by them.
 setting-desc-delay-timeout = How long a delay test waits before the node counts as timed out.
@@ -511,7 +511,6 @@ setting-desc-core-upgrade = Download and install the latest mihomo release from 
 # Variables marked "translated" are passed already translated by the app (a label, a setting name, a mode name).
 
 saved-to = saved to { $file }
-saved = saved
 reloaded = reloaded
 setting-saved-to = { $assignment } saved to { $file }
 setting-saved = { $assignment } saved
@@ -640,7 +639,7 @@ rule-provider-list = a rule provider: { $names }
 file-error-at-line = line { $line }, { $error }.
 duplicate-key-first-line = duplicate key "{ $key }" (first set on line { $line })
 duplicate-key = duplicate key "{ $key }"
-confirm-close-all = { $count ->
+confirm-close-all-question = { $count ->
     [one] Close the 1 open connection?
    *[other] Close all { $count } connections?
 }
@@ -710,3 +709,16 @@ settings-toml-has-an-error = settings.toml has an error; clashtop keeps the last
 tun-failed-see-logs = TUN didn't come up; the Logs screen shows why
 tun-no-device = /dev/net/tun is missing; load the tun kernel module
 no-traffic-yet = no traffic yet
+another-tun-or-vpn = another TUN or VPN
+dns-tunnelling = dns tunnelling
+localhost-shared-with-windows = localhost shared with Windows
+maybe-a-windows-client = maybe a Windows client
+started-outside-clashtop = started outside clashtop
+windows-apps-can-use-it = Windows apps can use it
+windows-tun-or-vpn = Windows TUN or VPN
+core-exited = mihomo exited right after starting: { $error }
+core-exited-see-log = mihomo exited right after starting; see { $log }
+core-external-windows-hint = in mirrored mode a Windows proxy client shares these ports; change proxy.port and controller.address to run clashtop's own
+port-in-use = port { $port } is already in use; change { $key } in settings (o)
+port-in-use-mirrored = port { $port } is already in use, maybe by a Windows app (mirrored networking shares ports); change { $key } in settings (o)
+tun-double-proxy = TUN on; { $iface } looks like another TUN or VPN, so traffic may go through two proxies
