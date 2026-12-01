@@ -8,15 +8,42 @@ use super::canvas::{BoxOpts, Canvas, Col, Part, layout_cols, p, pb, scroll_to};
 use super::dash::{ago, expiry_parts};
 use super::{delay_cell, key, kv, kv_lines, mode_color, spin, ttl};
 
+/// Text being typed on a box's bottom border. It must fit, or the border
+/// would drop the whole segment, so long text scrolls: the end stays in view
+/// behind a `‹` that marks the hidden start.
+fn input_seg(g: &Canvas, label: Part, text: &str, box_w: u16) -> Vec<Part> {
+    // corners, the gaps beside the segment, and its ┘└ marks
+    let room = (box_w as usize).saturating_sub(6);
+    let avail = room.saturating_sub(text::width(&label.text) + 1);
+    let shown = if text::width(text) <= avail {
+        text.to_string()
+    } else {
+        let mut tail: Vec<char> = vec![];
+        let mut w = 1;
+        for c in text.chars().rev() {
+            let cw = text::char_width(c);
+            if w + cw > avail {
+                break;
+            }
+            tail.push(c);
+            w += cw;
+        }
+        tail.reverse();
+        format!("‹{}", tail.into_iter().collect::<String>())
+    };
+    vec![label, p(shown, g.t.title), p("█", g.t.fg)]
+}
+
 /// The bottom hints, replaced by the filter being typed or the active filter.
-fn filter_bottom(g: &Canvas, app: &App, s: Screen, filter: &str, normal: Vec<Vec<Part>>) -> Vec<Vec<Part>> {
+fn filter_bottom(g: &Canvas, app: &App, s: Screen, filter: &str, box_w: u16, normal: Vec<Vec<Part>>) -> Vec<Vec<Part>> {
     if let Some(inp) = &app.input {
         if inp.for_ == InputFor::Filter(s) {
-            return vec![vec![pb("/", g.t.hi), p(format!(" {}", inp.text), g.t.title), p("█", g.t.fg)]];
+            return vec![input_seg(g, pb("/ ", g.t.hi), &inp.text, box_w)];
         }
     }
     if !filter.is_empty() {
-        return vec![vec![pb("/", g.t.hi), p(format!(" {filter}"), g.t.title)], key(g, "esc", "clear")];
+        let shown = text::truncate(filter, (box_w as usize).saturating_sub(20));
+        return vec![vec![pb("/", g.t.hi), p(format!(" {shown}"), g.t.title)], key(g, "esc", "clear")];
     }
     normal
 }
@@ -79,7 +106,7 @@ pub fn proxies(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     } else {
         vec![p(tf("count-proxies", &[("count", items.len().into())]), g.t.fg)]
     };
-    let bottom = filter_bottom(g, app, Screen::Proxies, &px.filter, vec![key(g, "enter", "select"), key(g, "t", "test"), key(g, "/", "filter")]);
+    let bottom = filter_bottom(g, app, Screen::Proxies, &px.filter, nw, vec![key(g, "enter", "select"), key(g, "t", "test"), key(g, "/", "filter")]);
     let url_short = crate::settings::DELAY_URLS.iter().find(|u| u.0 == app.settings.v.delay_url).map(|u| u.1.to_string()).unwrap_or_else(|| app.settings.v.delay_url.clone());
     let title = vec![p("²", g.t.hi), pb(gname.clone(), g.t.title), p(format!(" · {}", gr.kind), g.t.dim)];
     g.boxed(nx, y, nw, h, g.t.box_proxy, &title, BoxOpts {
@@ -164,7 +191,7 @@ pub fn proxies(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
 pub fn profiles(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     let lw = ((w as f64 * 0.45) as u16).clamp(36, 66).min(w - 20);
     let bottom = match &app.input {
-        Some(inp) if inp.for_ == InputFor::AddProfile => vec![vec![pb("url ", g.t.hi), p(inp.text.clone(), g.t.title), p("█", g.t.fg)]],
+        Some(inp) if inp.for_ == InputFor::AddProfile => vec![input_seg(g, pb("url ", g.t.hi), &inp.text, lw)],
         _ => vec![key(g, "a", "add"), key(g, "u", "update"), key(g, "U", "all"), key(g, "enter", "use"), key(g, "x", "delete")],
     };
     let list = &app.profiles.profiles;
@@ -311,7 +338,7 @@ pub fn connections(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     let th = h - dh;
     let list = app.conn_list();
     let sel = cn.sel.min(list.len().saturating_sub(1));
-    let bottom = filter_bottom(g, app, Screen::Conns, &cn.filter, vec![
+    let bottom = filter_bottom(g, app, Screen::Conns, &cn.filter, w, vec![
         key(g, "d", "close"),
         key(g, "D", "close-all"),
         key(g, "space", if cn.paused { "resume" } else { "pause" }),
@@ -464,7 +491,7 @@ pub fn logs(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         chips.push(Part { text: format!("{}{n}", if i > 0 { " " } else { "" }), fg: if on { *c } else { g.t.div }, bold: i as u8 == lg.level });
     }
     let list = app.log_list();
-    let bottom = filter_bottom(g, app, Screen::Logs, &lg.filter, vec![
+    let bottom = filter_bottom(g, app, Screen::Logs, &lg.filter, w, vec![
         key(g, "l", "level"),
         key(g, "space", if lg.paused { "resume" } else { "pause" }),
         key(g, "/", "search"),
@@ -508,7 +535,7 @@ pub fn rules(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         .collect();
     let custom = app.active_profile().map(|p| crate::confgen::custom_rules(&app.paths, &p).map(|v| v.len()).unwrap_or(0)).unwrap_or(0);
     let mode = app.mode();
-    let bottom = filter_bottom(g, app, Screen::Rules, &rl.filter, vec![key(g, "e", "edit-in-editor"), key(g, "tab", "panel"), key(g, "/", "filter")]);
+    let bottom = filter_bottom(g, app, Screen::Rules, &rl.filter, lw, vec![key(g, "e", "edit-in-editor"), key(g, "tab", "panel"), key(g, "/", "filter")]);
     g.boxed(x, y, lw, h, g.t.box_rule, &ttl(g, &t("rules"), Some(6)), BoxOpts {
         right: vec![
             vec![p(format!("{} ", t("mode")), g.t.dim), pb(crate::actions::mode_name(&mode), mode_color(g, &mode))],
