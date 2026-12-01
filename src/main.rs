@@ -21,7 +21,10 @@ use std::io::{self, Write};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use crossterm::event::{DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture, Event, EventStream, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event,
+    EventStream, KeyEventKind,
+};
 use crossterm::execute;
 use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
 use futures_util::StreamExt;
@@ -109,13 +112,14 @@ type Term = Terminal<CrosstermBackend<io::Stdout>>;
 fn setup() -> Result<Term> {
     enable_raw_mode()?;
     let mut out = io::stdout();
-    execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange, Clear(ClearType::All))?;
+    // bracketed paste: a paste arrives as one event, so a trailing newline in it can't submit early
+    execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange, EnableBracketedPaste, Clear(ClearType::All))?;
     Ok(Terminal::new(CrosstermBackend::new(out))?)
 }
 
 fn restore() {
     let _ = disable_raw_mode();
-    let _ = execute!(io::stdout(), DisableFocusChange, DisableMouseCapture, LeaveAlternateScreen, crossterm::cursor::Show);
+    let _ = execute!(io::stdout(), DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, LeaveAlternateScreen, crossterm::cursor::Show);
 }
 
 fn run_tui(paths: Paths) -> Result<()> {
@@ -144,6 +148,7 @@ async fn event_loop(term: &mut Term, paths: Paths) -> Result<()> {
             ev = events.next() => match ev {
                 Some(Ok(Event::Key(k))) if k.kind != KeyEventKind::Release => keys::on_key(&mut app, k),
                 Some(Ok(Event::Mouse(m))) => keys::on_mouse(&mut app, m),
+                Some(Ok(Event::Paste(s))) => keys::on_paste(&mut app, &s),
                 Some(Ok(_)) => {}
                 Some(Err(e)) => return Err(e.into()),
                 None => break,

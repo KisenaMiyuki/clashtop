@@ -435,6 +435,31 @@ fn edit_key(app: &mut App, d: &settings::Def, k: KeyEvent) {
     }
 }
 
+/// Pasted text goes into whatever is being typed: a filter, a profile URL or
+/// a settings field. Line breaks and other control characters are dropped,
+/// so pasting never submits on its own.
+pub fn on_paste(app: &mut App, s: &str) {
+    let clean: String = s.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return;
+    }
+    if let Some(inp) = app.input.as_mut() {
+        inp.text.push_str(clean);
+        if let Input { for_: InputFor::Filter(scr), text } = inp.clone() {
+            if let Some(f) = filter_of(app, scr) {
+                *f = text;
+            }
+        }
+        return;
+    }
+    if let (Some(Popup::Settings), Some(e)) = (&app.popup, app.st.edit.as_mut()) {
+        let b = e.text.char_indices().nth(e.cur).map(|(b, _)| b).unwrap_or(e.text.len());
+        e.text.insert_str(b, clean);
+        e.cur += clean.chars().count();
+    }
+}
+
 pub fn on_mouse(app: &mut App, m: MouseEvent) {
     let d: i64 = match m.kind {
         MouseEventKind::ScrollUp => -3,
