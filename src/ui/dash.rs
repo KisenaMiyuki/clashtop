@@ -117,7 +117,7 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     } else if !app.online {
         vec![p(format!("○ {}", t("stopped")), g.t.err)]
     } else {
-        let sup = if !c.ours && c.status.running {
+        let sup = if app.core_external() {
             t("external")
         } else {
             match c.sup {
@@ -125,7 +125,7 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
                 crate::core::Supervisor::Background => t("background"),
             }
         };
-        let bg = c.sup == crate::core::Supervisor::Background && c.ours;
+        let bg = (c.sup == crate::core::Supervisor::Background && c.ours) || app.core_external();
         vec![p(format!("● {}", t("running")), g.t.ok), p(format!(" · {sup}"), if bg { g.t.warn } else { g.t.dim })]
     };
     let bottom = vec![key(g, "s", if app.online { "stop" } else { "start" }), key(g, "r", "restart"), key(g, "T", "=tun")];
@@ -168,7 +168,10 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     } else {
         vec![p("○ proxy.env", g.t.dim), p(format!(" · {}", t("not-in-this-shell")), g.t.dim)]
     };
-    let service = if c.ours && c.sup == crate::core::Supervisor::Background {
+    let service = if app.core_external() {
+        let who = if app.net.wsl_mirrored { t("maybe-a-windows-client") } else { t("started-outside-clashtop") };
+        kv("service", vec![p(t("external"), g.t.warn), p(format!(" · {who}"), g.t.dim)], 1)
+    } else if c.ours && c.sup == crate::core::Supervisor::Background {
         kv("service", vec![p(t("background"), g.t.warn), p(format!(" · {}", t("no-restart-on-crash")), g.t.dim)], 2)
     } else if c.bin.as_ref().is_some_and(|b| b.source == Source::External) {
         kv("core", vec![p(crate::paths::Paths::pretty(&c.bin.as_ref().map(|b| b.path.clone()).unwrap_or_default()), g.t.dim)], 5)
@@ -367,27 +370,67 @@ fn net_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         let kind = if n.wireless { t("wifi") } else { t("ethernet") };
         kv("iface", vec![pb(n.iface.clone(), g.t.title), p(format!(" · {kind}"), g.t.dim)], 0)
     };
-    let tunnels = (!n.tunnels.is_empty()).then(|| {
-        Kv { label: t("vpn"), val: Val::Parts(vec![p(format!("! {}", n.tunnels.join(", ")), g.t.warn), p(format!(" · {}", t("may-conflict-with-tun")), g.t.dim)]), pri: 2 }
-    });
+    // another proxy's TUN (in mirrored WSL, often the Windows client's) or a VPN
+    let foreign = n.foreign_tun(&app.own_tun_device());
+    let tunnels = if let Some(iface) = &foreign {
+        let what = if n.wsl_mirrored { t("windows-tun-or-vpn") } else { t("another-tun-or-vpn") };
+        Some(Kv { label: t("vpn"), val: Val::Parts(vec![p(format!("! {iface}"), g.t.warn), p(format!(" · {what}"), g.t.dim)]), pri: 1 })
+    } else if !n.tunnels.is_empty() {
+        Some(Kv { label: t("vpn"), val: Val::Parts(vec![p(format!("! {}", n.tunnels.join(", ")), g.t.warn), p(format!(" · {}", t("may-conflict-with-tun")), g.t.dim)]), pri: 2 })
+    } else {
+        None
+    };
+    let dns_row = || {
+        let note = if n.dns_tunnel() {
+            format!(" ({})", t("dns-tunnelling"))
+        } else if n.dns.starts_with("127.0.0.53") {
+            " (resolved)".to_string()
+        } else {
+            String::new()
+        };
+        kv("=dns", vec![p(n.dns.clone(), g.t.fg), p(note, g.t.dim)], 3)
+    };
     let (title, right, rows) = match app.platform {
         Kind::Wsl => {
-            let mode = if n.wsl_mirrored { "mirrored" } else { "NAT" };
-            (
-                "wsl2".to_string(),
-                vec![pb(mode, g.t.title)],
+            let mode = match n.wsl_mode.as_str() {
+                "nat" | "" => "NAT".to_string(),
+                m => m.to_string(),
+            };
+            let address = kv(if n.iface.is_empty() { "iface" } else { "address" }, vec![p(format!("{} ", n.iface), g.t.dim), p(n.address.clone(), g.t.fg)], 1);
+            let rows = if n.wsl_mirrored {
+                // Windows and WSL share localhost and ports; the gateway is the LAN's, not Windows'
+                let loopback = matches!(v.bind.as_str(), "127.0.0.1" | "::1" | "0.0.0.0" | "::");
+                vec![
+                    kv("distro", vec![p(n.distro.clone(), g.t.fg), p(format!(" · {}", n.kernel), g.t.dim)], 3),
+                    kv("network", vec![pb(mode.clone(), g.t.title), p(format!(" · {}", t("localhost-shared-with-windows")), g.t.dim)], 0),
+                    address,
+                    kv("gateway", vec![p(n.gateway.clone(), g.t.fg), p(" (lan)", g.t.dim)], 2),
+                    dns_row(),
+                    tunnels,
+                    None,
+                    loopback.then(|| Kv {
+                        label: "windows".into(),
+                        val: Val::Parts(vec![p(format!("127.0.0.1:{}", v.port), g.t.fg), p(format!(" · {}", t("windows-apps-can-use-it")), g.t.dim)]),
+                        pri: 2,
+                    }),
+                    env_row,
+                    kv("routing", routing, 0),
+                ]
+            } else {
                 vec![
                     kv("distro", vec![p(n.distro.clone(), g.t.fg), p(format!(" · {}", n.kernel), g.t.dim)], 2),
-                    kv("network", vec![pb(mode, g.t.title), p(if n.wsl_mirrored { "" } else { " · mirrored off" }, g.t.dim)], 0),
-                    kv(if n.iface.is_empty() { "iface" } else { "address" }, vec![p(format!("{} ", n.iface), g.t.dim), p(n.address.clone(), g.t.fg)], 1),
+                    kv("network", vec![pb(mode.clone(), g.t.title), p(format!(" · {}", t("mirrored-off")), g.t.dim)], 0),
+                    address,
                     kv("=windows", vec![p(n.gateway.clone(), g.t.fg), p(format!(" ({})", t("gateway")), g.t.dim)], 2),
-                    kv("=dns", vec![p(n.dns.clone(), g.t.fg)], 3),
+                    dns_row(),
+                    tunnels,
                     None,
                     env_row,
                     kv("=no_proxy", vec![p(v.no_proxy.join(","), g.t.fg)], 4),
                     kv("routing", routing, 0),
-                ],
-            )
+                ]
+            };
+            ("wsl2".to_string(), vec![pb(mode, g.t.title)], rows)
         }
         Kind::Desktop | Kind::Server => {
             let desk = app.platform == Kind::Desktop;
@@ -398,7 +441,7 @@ fn net_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
                 iface_row(g),
                 kv("address", vec![p(n.address.clone(), g.t.fg)], 1),
                 kv("gateway", vec![p(n.gateway.clone(), g.t.fg)], 2),
-                kv("=dns", vec![p(n.dns.clone(), g.t.fg), p(if n.dns.starts_with("127.0.0.53") { " (resolved)" } else { "" }, g.t.dim)], 3),
+                dns_row(),
                 tunnels,
                 None,
             ];
