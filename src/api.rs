@@ -33,6 +33,8 @@ pub struct TunConfig {
     pub enable: bool,
     #[serde(default)]
     pub stack: String,
+    #[serde(default)]
+    pub device: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
