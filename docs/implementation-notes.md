@@ -404,7 +404,7 @@ Decisions made while building:
 
 - **Profile list:** `~/.local/share/clashtop/profiles.json`, private to the user, because it holds subscription URLs and changes with every update. The downloaded configs sit beside it in `profiles/`.
 - **Generated config:** with the bind address on loopback, `allow-lan` is off and `bind-address` is left out, which keeps mihomo on 127.0.0.1. Ports a subscription sets (`port`, `socks-port`, …) are dropped so they can't clash with `proxy.port`. Missing TUN options get `stack: mixed`, `auto-route`, `auto-detect-interface` and `dns-hijack: any:53`.
-- **Whose core:** clashtop only stops or restarts a core it started (its systemd unit, or the process in its pid file whose executable matches). A mihomo started some other way shows as `external` and is left alone. Zombie processes are ignored when looking for a running core.
+- **Whose core:** clashtop only stops or restarts a core it started (its systemd unit, or the process in its pid file whose executable matches). In the MVP a mihomo started some other way shows as `external` and is left alone, but its API is still used. Decided 2026-12-03 to replace this: clashtop uses the API only when its tracked process owns the controller socket, and other cores are detected from outside and warned about, never contacted. See [roadmap item 1](roadmap.md#1-only-the-tracked-core-warn-about-other-cores-never-control-them). Zombie processes are ignored when looking for a running core.
 - **Text tools:** `$EDITOR` and `sudo setcap` get the terminal to themselves: the event reader is dropped while they run, and the screen is fully redrawn afterwards.
 
 ## Open questions

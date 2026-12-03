@@ -2,11 +2,53 @@
 
 Requests and planned work after the MVP, in the order they should be done. Each item says why it sits where it does. The MVP's own "later" list is in the [implementation notes](implementation-notes.md#mvp-status); items from it move here when they are scheduled.
 
-Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal).
+Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). Item 1 added 2026-12-03.
 
-## 1. Releases: CI builds and a release schema
+## 1. Only the tracked core: warn about other cores, never control them
 
-**Why first:** every other item needs testing on real machines, and today a test build means someone builds it by hand. Automated builds make every later fix one tag away from the people testing it.
+**Why first:** it replaces behaviour that is wrong today. clashtop treats whatever answers on `controller.address` as its core, so with a Windows client in mirrored mode it shows that client's data, and `T`, mode and node changes act on a core clashtop doesn't own. Known bugs that come from this: `T` on such a core shows the setcap popup for the wrong process (or, as root, switches the other core's TUN on); switching profile or changing ports fails, because the other core is sent a WSL path it can't load; the core card shows the local pid and caps for a core that isn't local.
+
+**The rule:**
+
+- **clashtop controls exactly one core: the one it tracks.** That is its systemd unit, or the process in its pid file, including a binary from `core.path` as long as clashtop started it.
+- **It uses the API only if the tracked process owns the controller's socket.** If something else answers on `controller.address`, clashtop treats its own core as not running and says why. It never reads from or sends to that core. The `external` state (`core_external`, the `external` label, the refusals on `s` and `r`) goes away.
+- **Every other core is detected from the outside only:**
+  - mihomo or Clash processes in WSL that aren't the tracked one;
+  - on Windows, through WSL interop: processes (`tasklist.exe`), listening ports (`netstat.exe -ano`), and TUN adapters (`ipconfig.exe`; in mirrored mode they also show inside WSL).
+- **Warnings never block clashtop's own core.** Starting, stopping, `T`, mode and nodes keep working; the warning stays visible. A port conflict is the only case where the start itself fails, and `f` resolves it.
+
+**Decided, 2026-12-03:**
+
+- **Where warnings appear: a short tag on the core card, and the full text in a toast.**
+  - The tag is a core card row at priority 1, so the lowest-priority rows (ports, uptime) give way first.
+  - The tag is at most 22 cells, which is the core card's value column at 100 columns. The outcome word (`TUN`, `:7890`, `ok`) is never cut; a long program name is shortened instead. A test draws the card at 100 columns in every language and fails if a tag is cut.
+  - The toast holds the full text, including what may happen. It shows when the other core is first found, when `s` starts the core, and when `T` turns TUN on. `w` shows it again, and so will a click on the card once mouse clicks work (item 3).
+  - Long toasts already wrap in a box above the footer. They should also stay up longer in proportion to their length, rather than the fixed 3.6 s (6 s for errors).
+- **Port conflicts: warn, and `f` moves clashtop to free ports in one key.**
+  - The mixed port and the controller each move to the next free port, for example 7890 → 7891 and 9090 → 9091.
+  - clashtop saves `settings.toml`, regenerates the config and `proxy.env`, and starts the core if the conflict had blocked it.
+  - The toast names the new ports and says to `source proxy.env` again in open shells.
+  - There is no confirm step: the change is shown, and reversible in settings.
+- **Detail about the other core: two versions drafted, to choose between in the mockup.** Its Warning menu switches between them; this is still open.
+  - Detailed: the program name, where it runs and its ports or pid. Tag `windows ! Clash Verge · TUN`, toast `Clash Verge on Windows · TUN on · …`.
+  - Short: tag `other ! another core running`, toast `another core is running · …`.
+  - Both state the outcome.
+- **The current `external` behaviour is replaced, not kept behind a setting.**
+
+**What the warnings say may happen:**
+
+| Situation | Tag (detailed) | Outcome in the toast |
+| --- | --- | --- |
+| Windows core with TUN on (either network mode) | `windows ! Clash Verge · TUN` | WSL traffic may pass through it as well, so apps can go through two proxies; turning on clashtop's TUN as well makes this more likely |
+| Windows core on clashtop's ports, mirrored mode | `windows ! FlClash · :7890` (red) | clashtop's core can't start while it holds them; apps set to `127.0.0.1:7890` reach it, not clashtop; if it sets the Windows system proxy, WSL can copy it into `http_proxy`; `f` moves clashtop to free ports |
+| Another mihomo in WSL | `wsl ! mihomo · pid 977` | clashtop won't stop or change it; if it turns on TUN or takes clashtop's ports, traffic may go through two proxies |
+| Windows core, no TUN, ports not shared (NAT, or different ports) | `windows Clash Verge · ok` (dim) | no conflict with clashtop's core; in mirrored mode, apps set to its port reach it, not clashtop |
+
+**The mockup** shows all of this. Pick a case in its Other core menu, switch Warning between detailed and short, and try `s`, `f`, `T` and `w`. Its 100 × 30 size shows the narrowest core card.
+
+## 2. Releases: CI builds and a release schema
+
+**Why second:** every later item needs testing on real machines, and today a test build means someone builds it by hand. Automated builds make every later fix one tag away from the people testing it.
 
 Proposed, not yet decided:
 
@@ -23,9 +65,9 @@ Proposed, not yet decided:
 
 Open: whether to also build `armv7` (older Raspberry Pi) and macOS. mihomo publishes both; clashtop's platform code is Linux-only for now.
 
-## 2. Mouse clicks
+## 3. Mouse clicks
 
-**Why second:** it is a bug as users see it. clashtop turns on mouse capture, so the terminal stops handling the mouse itself, but only the scroll wheel does anything (`keys::on_mouse` handles `ScrollUp` and `ScrollDown` and nothing else). Clicking a tab, a node or a button is silently ignored.
+**Why third:** it is a bug as users see it. clashtop turns on mouse capture, so the terminal stops handling the mouse itself, but only the scroll wheel does anything (`keys::on_mouse` handles `ScrollUp` and `ScrollDown` and nothing else). Clicking a tab, a node or a button is silently ignored.
 
 - **Click targets while drawing:** register a rectangle and an action for each clickable thing, as the mockup's `g.hit` does. The `Hit` type that was removed as unused in the MVP comes back for this.
 - **What clicks should do (from the mockup):**
@@ -36,31 +78,31 @@ Open: whether to also build `armv7` (older Raspberry Pi) and macOS. mihomo publi
   - Confirm popups: `y` and `n`.
 - **Text selection:** with capture on, selecting text needs Shift+drag in most terminals (Windows Terminal included). Say so in the help popup, or offer a setting to turn mouse capture off.
 
-## 3. Dashboard card widths
+## 4. Dashboard card widths
 
-**Why third:** a small, visible fix. At 120 columns the three columns are fixed at 36%, 31% and 33% (43, 37 and 40 cells). The network (wsl2) card cuts values such as `localhost shared with Windows` and `127.0.0.1:7890 · Windows apps can use it`, while the core card has room to spare.
+**Why fourth:** a small, visible fix. At 120 columns the three columns are fixed at 36%, 31% and 33% (43, 37 and 40 cells). The network (wsl2) card cuts values such as `localhost shared with Windows` and `127.0.0.1:7890 · Windows apps can use it`, while the core card has room to spare.
 
 - **Size columns from content:** measure the widest row each card wants (label column plus value), give each column its minimum, and share the remaining width in proportion to what was cut. Fixed percentages stay as the fallback below 100 columns.
 - **Shorter values where they help:** for example `kernel 6.18` rather than the full release string, so the cards need less width in the first place.
 - **Check at:** 100, 120, 160 and 200 columns, in English and Japanese.
 
-## 4. Subscription details window
+## 5. Subscription details window
 
-**Why here:** the Profiles screen shows details but nothing can be changed without editing `profiles.json` by hand. This also provides the window that the quick actions in item 5 open from.
+**Why here:** the Profiles screen shows details but nothing can be changed without editing `profiles.json` by hand. This also provides the window that the quick actions in item 6 open from.
 
 - **A popup on `enter` or `i`** (with "use" moving to `space` or staying on `enter`; decide when building), showing everything known about the profile: name, URL (masked, with a key to reveal), update interval, last update and its result, usage, expiry, proxy and group counts, the files it uses (subscription copy, overrides, custom rules).
 - **Editable fields:** name, URL, update interval, and a per-profile User-Agent that falls back to `subscription.user_agent`. These use the same text fields and validation as the settings window.
 - **Saving** writes `profiles.json`. Changing the URL or User-Agent offers to update the profile right away.
 
-## 5. Quick actions on subscriptions
+## 6. Quick actions on subscriptions
 
-**Why after item 4:** both need the same plumbing (renaming files safely, editing `profiles.json`), and the details window is the natural place to show the actions as buttons as well as keys.
+**Why after item 5:** both need the same plumbing (renaming files safely, editing `profiles.json`), and the details window is the natural place to show the actions as buttons as well as keys.
 
 - **Copy link (`y`):** puts the subscription URL on the clipboard through the terminal (OSC 52), which works over SSH and in Windows Terminal. Terminals without OSC 52 support show the URL in a popup to copy by hand. The URL is a secret: never put it in a message or log.
 - **Rename (`R`):** renames the profile and its files together: `profiles/<name>.yaml`, `overrides/<name>.yaml` and `rules/<name>.yaml`. If it is the active profile, it regenerates the config. A name already in use is refused.
 - **Also worth adding here:** duplicate a profile, open the downloaded subscription file read-only, and copy its custom rules to another profile (from the notes' custom rules section).
 
-## 6. More built-in themes
+## 7. More built-in themes
 
 **Why last:** it changes nothing about what works, and user theme files (also still to do) let anyone add a theme without a release.
 

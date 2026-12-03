@@ -99,7 +99,7 @@ python3 tools/missing_ids.py     # message ids the code uses that English lacks
 
 | Path | Contents |
 | --- | --- |
-| [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: releases, mouse clicks, card widths, subscription details and quick actions, more themes |
+| [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: controlling only the tracked core, releases, mouse clicks, card widths, subscription details and quick actions, more themes |
 | [`docs/implementation-notes.md`](docs/implementation-notes.md) | Every design decision and pitfall: rendering, the config layers, TUN, platforms, settings, languages, core distribution, MVP status |
 | [`docs/mockup/index.html`](docs/mockup/index.html) | Interactive mockup of the full design, drawn cell by cell. Open it in a browser |
 | `src/` | The app: `api.rs` (mihomo's REST API), `core.rs` (running and downloading mihomo), `confgen.rs` (config layers), `settings.rs` (settings.toml), `ui/` (screens) |
