@@ -891,11 +891,10 @@ function otherRow() {
   return [label, fn, 1];
 }
 let g0 = null; // the grid drawCore is drawing on, for row functions
-function otherText(why) {
+function otherText() {
   const o = other(), st = otherState();
   if (!o) return '';
   const short = S.warnDetail === 'short', f = [];
-  if (why) f.push(why);
   const who = short ? 'another core is running' : o.where === 'windows' ? `${o.name} on Windows` : 'another mihomo in WSL';
   const pl = ps => ps.join(', ');
   if (st === 'ports') {
@@ -921,16 +920,16 @@ function otherText(why) {
   }
   return f.join(' · ');
 }
-const warnOther = why => { const st = otherState(); if (st) toast(otherText(why), st === 'ports'); };
+const warnOther = () => { const st = otherState(); if (st) coreToast(otherText(), st === 'ports'); };
 // f: move clashtop's mixed port and controller to the next free ports, save, and start the core if it was blocked
 function moveToFreePorts() {
   const tk = takenPorts();
-  if (!tk.length) return toast(other() ? 'no port conflict to fix' : 'no other core found', true);
+  if (!tk.length) return coreToast(other() ? 'no port conflict to fix' : 'no other core found');
   const held = new Set([...other().ports, ...ourPorts()]);
   const next = p => { let n = p + 1; while (held.has(n)) n++; held.add(n); return n; };
   const [mp, cp] = ourPorts(), nm = tk.includes(mp) ? next(mp) : mp, nc = tk.includes(cp) ? next(cp) : cp;
   S.cfg.port = String(nm); S.cfg.ctrl = S.cfg.ctrl.replace(/:\d+$/, ':' + nc); S.moved = true;
-  toast(`clashtop moved to ports ${nm} (mixed) and ${nc} (api) · saved to settings.toml · run source proxy.env again in open shells`);
+  coreToast(`clashtop moved to ports ${nm} (mixed) and ${nc} (api) · run source proxy.env again in open shells`);
   if (!S.coreUp) setTimeout(() => startStopCore(), 1400);
 }
 function drawCore(g, X, Y, W, h) {
@@ -1670,7 +1669,7 @@ function startTun() {
     tunUp(); S.tunWant = true;
     sysLog(1, '[TUN] Tun adapter listening at: Meta(198.18.0.1/30), mtu: 9000, auto route: true, ip stack: Mixed');
     toast('tun on · GET /configs confirms · saved to settings.toml'); paintNow();
-    if (otherState() === 'tun' || otherState() === 'wsl') setTimeout(() => { warnOther('tun on'); paintNow(); }, 1600);
+    if (otherState() === 'tun' || otherState() === 'wsl') { warnOther(); paintNow(); }
   }, 900);
 }
 function drawStopped(g) {
@@ -1688,9 +1687,9 @@ function startStopCore() {
   if (isBusy('core')) return;
   const cmd = v => (S.svc === 'background' ? (v === 'stop' ? `kill ${S.pid}` : 'mihomo -d ~/.local/share/clashtop/run &') : `${S.svc === 'root' ? 'sudo systemctl' : 'systemctl --user'} ${v} clashtop-mihomo.service`);
   if (!S.coreUp) {
-    if (takenPorts().length) return warnOther("can't start mihomo");
+    if (takenPorts().length) return warnOther();
     busy.set('core', performance.now() + 900); toast(cmd('start'));
-    setTimeout(() => { if (otherState() && otherState() !== 'ok') setTimeout(() => { warnOther('mihomo started'); paintNow(); }, 1600); S.coreUp = true; S.pid += 61; S.coreSince = Date.now(); CONNS = STASH_CONNS.length ? STASH_CONNS : CONNS; STASH_CONNS = []; if (S.tunWant) tunUp(); sysLog(1, 'Start initial configuration in progress'); toast('mihomo started'); checkExit(); paintNow(); }, 900);
+    setTimeout(() => { if (otherState() && otherState() !== 'ok') setTimeout(() => { warnOther(); paintNow(); }, 1000); S.coreUp = true; S.pid += 61; S.coreSince = Date.now(); CONNS = STASH_CONNS.length ? STASH_CONNS : CONNS; STASH_CONNS = []; if (S.tunWant) tunUp(); sysLog(1, 'Start initial configuration in progress'); toast('mihomo started'); checkExit(); paintNow(); }, 900);
     return;
   }
   S.confirm = { text: 'Stop mihomo?', note: 'Proxied traffic stops until it starts again.', fn: () => {
@@ -2618,7 +2617,11 @@ function drawConfirm(g) {
 }
 
 // ───────────────────────── actions & keys ─────────────────────────
-function toast(text, err) { S.toast = { text, err, until: performance.now() + Math.max(3200, 1200 + 45 * swid(text)) }; }
+// Toasts are for other cores only: coreToast() shows what another mihomo/Clash core means for clashtop.
+// General events (TUN on, mode, saves, core started) show no toast; their result is visible in the header
+// and the cards. Only an error from a refused action still uses toast(), so a key never fails silently.
+function coreToast(text, err) { S.toast = { text, err, until: performance.now() + Math.max(3200, 1200 + 45 * swid(text)) }; }
+function toast(text, err) { if (err) coreToast(text, true); }
 function go(k) { S.screen = k; S.popup = null; S.input = null; syncTabs(); }
 function openPopup(p) { S.popup = S.popup === p ? null : p; S.popCur = Math.max(0, MODES.findIndex(m => m[0] === S.mode)); syncTabs(); }
 function handleKey(k, ev) {
@@ -2685,7 +2688,7 @@ function handleKey(k, ev) {
   if (k === 's') { startStopCore(); return true; }
   if (k === 'i') { checkExit(true); return true; }
   if (k === 'f') { moveToFreePorts(); return true; }
-  if (k === 'w') { if (otherState()) warnOther(); else toast('no other core found'); return true; }
+  if (k === 'w') { if (otherState()) warnOther(); else coreToast('no other core found'); return true; }
   if (k === 'P') {
     if (S.platform === 'desktop') { S.sysproxy = !S.sysproxy; toast(S.sysproxy ? "gsettings set org.gnome.system.proxy mode 'manual' · :7890" : "gsettings set org.gnome.system.proxy mode 'none'"); }
     else toast(S.platform === 'wsl' ? 'WSL has no desktop proxy; shell apps use proxy.env' : 'no desktop session; shell apps use proxy.env', true);
@@ -2951,7 +2954,7 @@ document.getElementById('othercore').addEventListener('change', e => {
   if (takenPorts().length && S.coreUp) { // the other core got the ports first: clashtop's core failed to start
     S.coreUp = false; STASH_CONNS = CONNS; CONNS = []; if (S.tun) tunDown();
   } else if (!takenPorts().length && !S.coreUp) { S.coreUp = true; CONNS = STASH_CONNS.length ? STASH_CONNS : CONNS; STASH_CONNS = []; if (S.tunWant) tunUp(); }
-  if (S.other === 'none') toast('no other core found'); else warnOther(takenPorts().length ? "can't start mihomo" : null);
+  if (S.other === 'none') coreToast('no other core found'); else warnOther();
   go(1); paintNow(); cv.focus({ preventScroll: true });
 });
 document.getElementById('warndetail').addEventListener('change', e => { S.warnDetail = e.target.value; if (otherState()) warnOther(); go(1); paintNow(); cv.focus({ preventScroll: true }); });

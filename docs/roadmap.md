@@ -24,6 +24,11 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
   - The tag is at most 22 cells, which is the core card's value column at 100 columns. The outcome word (`TUN`, `:7890`, `ok`) is never cut; a long program name is shortened instead. A test draws the card at 100 columns in every language and fails if a tag is cut.
   - The toast holds the full text, including what may happen. It shows when the other core is first found, when `s` starts the core, and when `T` turns TUN on. `w` shows it again, and so will a click on the card once mouse clicks work (item 3).
   - Long toasts already wrap in a box above the footer. They should also stay up longer in proportion to their length, rather than the fixed 3.6 s (6 s for errors).
+- **Toasts are only for other cores (decided 2026-12-04).** A toast shows a warning or information about another mihomo/Clash core, or the result of `f`.
+  - General events show no toast. That includes TUN on or off, mode changes, node selection, settings saved, profiles updated, and the core started or stopped. Their result is already visible in the header, the cards and the lists.
+  - The other-core toast carries no general-event prefix: `T` with a Windows TUN running shows only the double-proxy warning, not `tun on · …`.
+  - Kept for now: an error for an action that was refused or failed, such as `that is not a URL` or `switch to another profile before deleting this one`, so a key never seems to do nothing. Open: whether these move elsewhere too.
+  - In the app, `App::toast` calls for general events are removed as part of this item.
 - **Port conflicts: warn, and `f` moves clashtop to free ports in one key.**
   - The mixed port and the controller each move to the next free port, for example 7890 → 7891 and 9090 → 9091.
   - clashtop saves `settings.toml`, regenerates the config and `proxy.env`, and starts the core if the conflict had blocked it.
