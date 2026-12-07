@@ -99,6 +99,7 @@ English, 简体中文, 繁體中文, 文言, 喵喵中文 and 日本語, chosen 
 ## Development
 
 ```bash
+cargo fmt                        # rustfmt's defaults; CI runs cargo fmt --check
 cargo test
 cargo clippy
 python3 tools/check_locales.py   # needs: pip install fluent.syntax
