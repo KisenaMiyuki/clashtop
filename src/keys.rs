@@ -41,6 +41,12 @@ pub fn on_key(app: &mut App, k: KeyEvent) {
         }
         KeyCode::Char('T') => act::toggle_tun(app),
         KeyCode::Char('s') => act::start_stop(app),
+        KeyCode::Char('f') => act::move_to_free_ports(app),
+        KeyCode::Char('w') => {
+            if !app.warn_other() {
+                app.toast(crate::i18n::t("other-none-found"), false);
+            }
+        }
         KeyCode::Char('o') | KeyCode::Char(',') | KeyCode::F(2) => open_settings(app, None),
         KeyCode::Char('O') => open_settings(app, Some("theme")),
         KeyCode::Char('?') => app.popup = Some(Popup::Help),
@@ -156,7 +162,7 @@ fn screen_key(app: &mut App, k: KeyEvent) {
                 let next = if plus { cur + 500 } else { cur.saturating_sub(500) };
                 if !(1000..=3000).contains(&next) {
                     let id = if plus { "setting-at-highest" } else { "setting-at-lowest" };
-                    app.toast(tf(id, &[("setting", (&t("refresh-rate")).into()), ("value", (&app.refresh_label()).into())]), false);
+                    app.toast(tf(id, &[("setting", (&t("refresh-rate")).into()), ("value", (&app.refresh_label()).into())]), true);
                 } else {
                     let label = if next % 1000 == 0 { format!("\"{}s\"", next / 1000) } else { format!("\"{:.1}s\"", next as f64 / 1000.0) };
                     app.save_setting("refresh", &label);
@@ -340,7 +346,7 @@ fn settings_key(app: &mut App, k: KeyEvent) {
             let right = matches!(k.code, KeyCode::Right | KeyCode::Char('l'));
             match d.kind {
                 DefKind::Choice(vals) => cycle(app, d, vals, if right { 1 } else { -1 }),
-                DefKind::Text(_) | DefKind::Action => app.toast(t("enter-runs-this"), false),
+                DefKind::Text(_) | DefKind::Action => app.toast(t("enter-runs-this"), true),
             }
         }
         KeyCode::Enter | KeyCode::Char(' ') => match d.kind {
@@ -353,10 +359,9 @@ fn settings_key(app: &mut App, k: KeyEvent) {
             DefKind::Action => act::upgrade_core(app, false),
         },
         KeyCode::Char('r') => match d.kind {
-            DefKind::Action => app.toast(t("enter-runs-this"), false),
+            DefKind::Action => app.toast(t("enter-runs-this"), true),
             _ => {
                 if app.save_setting(d.key, settings::default_literal(d.key)) {
-                    app.toast(tf("key-reset", &[("key", d.key.into()), ("value", (&t("default")).into())]), false);
                 }
             }
         },
@@ -379,7 +384,7 @@ fn cycle(app: &mut App, d: &settings::Def, vals: &[(&str, &str)], dir: i64) {
                 // the refresh rate stops at the ends instead of wrapping
                 if !(0..n).contains(&j) {
                     let id = if dir > 0 { "setting-at-highest" } else { "setting-at-lowest" };
-                    app.toast(tf(id, &[("setting", (&t(d.name)).into()), ("value", (&crate::i18n::label(vals[i].1)).into())]), false);
+                    app.toast(tf(id, &[("setting", (&t(d.name)).into()), ("value", (&crate::i18n::label(vals[i].1)).into())]), true);
                     return;
                 }
                 j

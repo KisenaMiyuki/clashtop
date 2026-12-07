@@ -149,12 +149,17 @@ pub fn english_ids() -> Vec<String> {
         .collect()
 }
 
+/// Tests that switch the language hold this, since the catalog is global.
+#[cfg(test)]
+pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn lookups_and_fallback() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_language("en");
         assert_eq!(t("dashboard"), "dashboard");
         assert_eq!(t("no-such-id"), "no-such-id");

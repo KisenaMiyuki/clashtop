@@ -5,7 +5,7 @@
 //! messages; the app decides what to do with them.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{Notify, mpsc};
@@ -23,6 +23,11 @@ pub struct Control {
     pub poke: Arc<Notify>,
     /// Rules and providers are polled only while that screen is open.
     pub want_rules: Arc<AtomicBool>,
+    /// The tracked core's pid, 0 when it isn't running. The API is used only
+    /// while this process owns the controller's listening socket.
+    pub tracked: Arc<AtomicU32>,
+    /// Wakes the connector when the tracked core changes.
+    pub wake: Arc<Notify>,
 }
 
 impl Control {
@@ -32,7 +37,38 @@ impl Control {
             refresh_ms: Arc::new(AtomicU64::new(refresh_ms)),
             poke: Arc::new(Notify::new()),
             want_rules: Arc::new(AtomicBool::new(false)),
+            tracked: Arc::new(AtomicU32::new(0)),
+            wake: Arc::new(Notify::new()),
         }
+    }
+
+    pub fn set_tracked(&self, pid: Option<u32>) {
+        let pid = pid.unwrap_or(0);
+        if self.tracked.swap(pid, Ordering::Relaxed) != pid {
+            self.wake.notify_one();
+        }
+    }
+
+    fn tracked(&self) -> Option<u32> {
+        Some(self.tracked.load(Ordering::Relaxed)).filter(|p| *p != 0)
+    }
+}
+
+/// The port of a controller address such as `127.0.0.1:9090` or `http://[::1]:9090/`.
+pub fn controller_port(addr: &str) -> Option<u16> {
+    let a = addr.split("://").last().unwrap_or(addr).trim_end_matches('/');
+    a.rsplit_once(':')?.1.parse().ok()
+}
+
+/// Why clashtop won't use the controller right now, or `None` if the tracked
+/// core owns it.
+fn not_ours(port: Option<u16>, tracked: Option<u32>) -> Option<String> {
+    use crate::sockets::{PortOwner, owner};
+    let port = port?;
+    match owner(port, tracked) {
+        PortOwner::Process(_) | PortOwner::Unknown => None,
+        PortOwner::Free => Some(crate::i18n::t("offline-core-not-running")),
+        PortOwner::Other => Some(crate::i18n::tf("offline-port-not-ours", &[("port", (&port.to_string()).into())])),
     }
 }
 
@@ -41,7 +77,20 @@ pub fn spawn(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) -> Vec<Join
 }
 
 async fn connector(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) {
+    let port = controller_port(api.base());
     loop {
+        // something else answering on the controller address is never talked to
+        if let Some(why) = not_ours(port, ctl.tracked()) {
+            ctl.online.store(false, Ordering::Relaxed);
+            if tx.send(Msg::Offline(why)).is_err() {
+                return;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = ctl.wake.notified() => {}
+            }
+            continue;
+        }
         match api.version().await {
             Ok(v) => {
                 ctl.online.store(true, Ordering::Relaxed);
@@ -68,15 +117,31 @@ async fn connector(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) {
                         }
                     }
                 };
+                // the tracked core can stop and another program take its port while streaming
+                let watch = {
+                    let ctl = ctl.clone();
+                    async move {
+                        loop {
+                            tokio::select! {
+                                _ = tokio::time::sleep(Duration::from_millis(1500)) => {}
+                                _ = ctl.wake.notified() => {}
+                            }
+                            if let Some(why) = not_ours(port, ctl.tracked()) {
+                                return why;
+                            }
+                        }
+                    }
+                };
                 // debug level: the Logs screen filters by level itself, so changing it needs no reconnect
-                let err = tokio::select! {
-                    r = api.stream_traffic(ttx) => r.err(),
-                    r = api.stream_memory(mtx) => r.err(),
-                    r = api.stream_logs("debug", ltx) => r.err(),
+                let why = tokio::select! {
+                    r = api.stream_traffic(ttx) => r.err().map(|e| e.to_string()),
+                    r = api.stream_memory(mtx) => r.err().map(|e| e.to_string()),
+                    r = api.stream_logs("debug", ltx) => r.err().map(|e| e.to_string()),
+                    w = watch => Some(w),
                     _ = fwd => None,
                 };
                 ctl.online.store(false, Ordering::Relaxed);
-                let why = err.map(|e| e.to_string()).unwrap_or_else(|| "connection closed".into());
+                let why = why.unwrap_or_else(|| "connection closed".into());
                 if tx.send(Msg::Offline(why)).is_err() {
                     return;
                 }
@@ -87,7 +152,10 @@ async fn connector(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) {
                 if tx.send(Msg::Offline(short_err(&e))).is_err() {
                     return;
                 }
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = ctl.wake.notified() => {}
+                }
             }
         }
     }
@@ -142,5 +210,17 @@ async fn poller(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) {
                 let _ = tx.send(Msg::ProxyProviders(r));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_controller_ports() {
+        assert_eq!(controller_port("http://127.0.0.1:9090"), Some(9090));
+        assert_eq!(controller_port("http://[::1]:9091/"), Some(9091));
+        assert_eq!(controller_port("localhost"), None);
     }
 }

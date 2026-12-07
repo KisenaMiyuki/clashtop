@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::app::{App, AfterEdit, Confirm, External, Msg, Pending, Popup, Screen};
+use crate::others::Risk;
 use crate::core::{Source, Supervisor};
 use crate::i18n::{t, tf};
 use crate::live::short_err;
@@ -52,11 +53,9 @@ pub fn select_node(app: &mut App) {
     let tx = app.tx.clone();
     let ctl = app.ctl.clone();
     tokio::spawn(async move {
-        let msg = match api.select(&group, &node).await {
-            Ok(()) => Msg::Toast(format!("{group} → {node}"), false),
-            Err(e) => Msg::Toast(e.to_string(), true),
-        };
-        let _ = tx.send(msg);
+        if let Err(e) = api.select(&group, &node).await {
+            let _ = tx.send(Msg::Toast(e.to_string(), true));
+        }
         ctl.poke.notify_one();
     });
 }
@@ -66,17 +65,14 @@ pub fn test_group(app: &mut App) {
         return;
     }
     let Some(group) = app.groups.get(app.px.g).cloned() else { return };
-    let count = app.proxies.get(&group).and_then(|g| g.all.as_ref()).map(|a| a.len()).unwrap_or(0);
     app.px.testing = Some(group.clone());
     let api = app.api.clone();
     let tx = app.tx.clone();
     let (url, timeout) = (app.settings.v.delay_url.clone(), app.settings.v.delay_timeout);
     tokio::spawn(async move {
-        let msg = match api.group_delay(&group, &url, timeout).await {
-            Ok(_) => Msg::Toast(tf("group-tested", &[("count", count.into()), ("group", (&group).into())]), false),
-            Err(e) => Msg::Toast(e.to_string(), true),
-        };
-        let _ = tx.send(msg);
+        if let Err(e) = api.group_delay(&group, &url, timeout).await {
+            let _ = tx.send(Msg::Toast(e.to_string(), true));
+        }
         let _ = tx.send(Msg::GroupTested(group));
     });
 }
@@ -97,7 +93,6 @@ pub fn set_mode(app: &mut App, mode: &str) {
     if let Some(c) = app.configs.as_mut() {
         c.mode = mode.clone();
     }
-    app.toast(tf("mode-changed", &[("mode", (&mode_name(&mode)).into())]), false);
     if !app.online {
         return;
     }
@@ -191,10 +186,15 @@ pub fn on_tun_applied(app: &mut App, want: bool, r: Result<bool, String>) {
             if let Some(c) = app.configs.as_mut() {
                 c.tun.enable = on;
             }
-            match app.net.foreign_tun(&app.own_tun_device()).filter(|_| want) {
-                // another proxy's TUN or a VPN (in mirrored WSL, often the Windows client's) is also up
-                Some(iface) => app.toast(tf("tun-double-proxy", &[("iface", (&iface).into())]), true),
-                None => app.toast(t(if want { "tun-turned-on" } else { "tun-turned-off" }), false),
+            // TUN on or off shows in the header and the core card; a toast only
+            // when another core (or another TUN or VPN) can put traffic through two proxies
+            if want {
+                let other_matters = app.worst_other().is_some_and(|(_, r)| matches!(r, Risk::Tun | Risk::Local));
+                if other_matters {
+                    app.warn_other();
+                } else if let Some(iface) = app.net.foreign_tun(&app.own_tun_device()) {
+                    app.toast(tf("tun-double-proxy", &[("iface", (&iface).into())]), true);
+                }
             }
         }
         Ok(_) => {
@@ -222,7 +222,6 @@ pub fn after_setcap(app: &mut App, ok: bool) {
         app.toast(t("setcap-failed"), true);
         return;
     }
-    app.toast(t("setcap-done-restarting"), false);
     restart_core(app);
 }
 
@@ -232,12 +231,7 @@ pub fn start_stop(app: &mut App) {
     if app.is_busy("core") {
         return;
     }
-    if app.core_external() {
-        let m = app.external_core_message();
-        app.toast(m, true);
-        return;
-    }
-    if app.online || (app.core.status.running && app.core.ours) {
+    if app.online || app.core.status.running {
         app.popup = Some(Popup::Confirm(Confirm {
             text: t("confirm-stop-core"),
             note: Some(t("proxied-traffic-stops-until-it-starts-again")),
@@ -254,11 +248,18 @@ pub fn start_core(app: &mut App) {
         upgrade_core(app, true);
         return;
     };
+    // another core on clashtop's ports: say who, and that f moves clashtop
+    if !app.taken_by_others().is_empty() {
+        app.warn_other();
+        return;
+    }
     // a taken port makes mihomo exit (or, worse, leaves another program answering)
     if let Some(m) = taken_port(app) {
         app.toast(m, true);
         return;
     }
+    // another core elsewhere doesn't block the start, but it may matter now
+    app.warn_other();
     app.regenerate(false);
     let (sup, paths) = (app.core.sup, app.paths.clone());
     let tx = app.tx.clone();
@@ -273,21 +274,22 @@ pub fn start_core(app: &mut App) {
                     (crate::core::ours_alive(sup, &bin.path, &paths), crate::core::last_error(sup, &paths), paths.core_log())
                 })
                 .await;
+                // success shows on the core card; only a failure gets a toast
                 let msg = match check {
-                    Ok((true, ..)) | Err(_) => {
-                        Msg::Toast(t(if sup == Supervisor::Systemd { "core-started-systemd" } else { "started-mihomo-as-a-background-process" }), false)
-                    }
-                    Ok((false, Some(err), _)) => Msg::Toast(tf("core-exited", &[("error", (&err).into())]), true),
+                    Ok((true, ..)) | Err(_) => None,
+                    Ok((false, Some(err), _)) => Some(Msg::Toast(tf("core-exited", &[("error", (&err).into())]), true)),
                     Ok((false, None, log)) => {
                         let log = if sup == Supervisor::Systemd {
                             format!("journalctl --user -u {}", crate::core::UNIT)
                         } else {
                             crate::paths::Paths::pretty(&log)
                         };
-                        Msg::Toast(tf("core-exited-see-log", &[("log", (&log).into())]), true)
+                        Some(Msg::Toast(tf("core-exited-see-log", &[("log", (&log).into())]), true))
                     }
                 };
-                let _ = tx.send(msg);
+                if let Some(msg) = msg {
+                    let _ = tx.send(msg);
+                }
             }
             Ok(Err(e)) => {
                 let _ = tx.send(Msg::Toast(format!("{e:#}"), true));
@@ -298,6 +300,68 @@ pub fn start_core(app: &mut App) {
         }
         let _ = tx.send(Msg::CoreActed);
     });
+}
+
+/// f: moves clashtop's mixed port and controller off ports another core (or,
+/// while clashtop's core is stopped, any program) holds, to the next free
+/// ones. Saves settings, rewrites the config and proxy.env, and starts or
+/// restarts the core.
+pub fn move_to_free_ports(app: &mut App) {
+    if app.is_busy("core") {
+        return;
+    }
+    let v = app.settings.v.clone();
+    let bind = if v.bind.contains(':') { format!("[{}]", v.bind) } else { v.bind.clone() };
+    let host = v.controller.rsplit_once(':').map(|(h, _)| h.to_string()).unwrap_or_else(|| "127.0.0.1".into());
+    let probe_host = if host == "localhost" { "127.0.0.1".to_string() } else { host.clone() };
+    let [mp, cp] = app.ours().ports;
+    let mut taken = app.taken_by_others();
+    if !app.core.status.running {
+        if crate::core::port_in_use(&format!("{bind}:{mp}")) {
+            taken.push(mp);
+        }
+        if crate::core::port_in_use(&format!("{probe_host}:{cp}")) {
+            taken.push(cp);
+        }
+    }
+    if taken.is_empty() {
+        let id = if app.others.is_empty() { "other-none-found" } else { "other-no-port-conflict" };
+        app.toast(t(id), false);
+        return;
+    }
+    let mut held: std::collections::HashSet<u16> = app.others.iter().flat_map(|o| o.ports.iter().copied()).chain([mp, cp]).collect();
+    let mut next = |p: u16, host: &str| -> Option<u16> {
+        let mut n = p;
+        loop {
+            n = n.checked_add(1)?;
+            if !held.contains(&n) && !crate::core::port_in_use(&format!("{host}:{n}")) {
+                held.insert(n);
+                return Some(n);
+            }
+        }
+    };
+    let nm = if taken.contains(&mp) { next(mp, &bind) } else { Some(mp) };
+    let nc = if taken.contains(&cp) { next(cp, &probe_host) } else { Some(cp) };
+    let (Some(nm), Some(nc)) = (nm, nc) else {
+        app.toast(t("other-no-port-conflict"), true);
+        return;
+    };
+    if nm != mp {
+        app.settings_set_quiet("proxy.port", &nm.to_string());
+    }
+    if nc != cp {
+        app.settings_set_quiet("controller.address", &format!("\"{host}:{nc}\""));
+    }
+    let _ = crate::confgen::write_proxy_env(&app.paths, &app.settings.v);
+    app.restart_live();
+    if app.core.status.running {
+        restart_core(app);
+    } else {
+        start_core(app);
+    }
+    // after starting, so this toast is the one left showing
+    let moved = tf("other-moved", &[("mixed", (&nm.to_string()).into()), ("api", (&nc.to_string()).into())]);
+    app.toast(format!("{moved} · {}", t("other-source-again")), false);
 }
 
 /// The first of the core's ports something else already listens on, as a message.
@@ -325,12 +389,14 @@ pub fn stop_core(app: &mut App) {
     let tx = app.tx.clone();
     spawn_busy(app, "core", async move {
         let r = tokio::task::spawn_blocking(move || crate::core::stop(sup, &bin.path, &paths)).await;
-        let msg = match r {
-            Ok(Ok(())) => Msg::Toast(t("core-stopped-toast"), false),
-            Ok(Err(e)) => Msg::Toast(format!("{e:#}"), true),
-            Err(e) => Msg::Toast(e.to_string(), true),
+        let err = match r {
+            Ok(Ok(())) => None,
+            Ok(Err(e)) => Some(format!("{e:#}")),
+            Err(e) => Some(e.to_string()),
         };
-        let _ = tx.send(msg);
+        if let Some(e) = err {
+            let _ = tx.send(Msg::Toast(e, true));
+        }
         let _ = tx.send(Msg::CoreActed);
     });
 }
@@ -340,22 +406,19 @@ pub fn restart_core(app: &mut App) {
         app.toast(t("no-core-found"), true);
         return;
     };
-    if app.core_external() || (app.core.status.running && !app.core.ours) {
-        let m = app.external_core_message();
-        app.toast(m, true);
-        return;
-    }
     app.regenerate(false);
     let (sup, paths) = (app.core.sup, app.paths.clone());
     let tx = app.tx.clone();
     spawn_busy(app, "core", async move {
         let r = tokio::task::spawn_blocking(move || crate::core::restart(sup, &bin.path, &paths)).await;
-        let msg = match r {
-            Ok(Ok(())) => Msg::Toast(t("core-restarted"), false),
-            Ok(Err(e)) => Msg::Toast(format!("{e:#}"), true),
-            Err(e) => Msg::Toast(e.to_string(), true),
+        let err = match r {
+            Ok(Ok(())) => None,
+            Ok(Err(e)) => Some(format!("{e:#}")),
+            Err(e) => Some(e.to_string()),
         };
-        let _ = tx.send(msg);
+        if let Some(e) = err {
+            let _ = tx.send(Msg::Toast(e, true));
+        }
         tokio::time::sleep(Duration::from_millis(800)).await;
         let _ = tx.send(Msg::CoreActed);
     });
@@ -390,7 +453,7 @@ pub fn upgrade_core(app: &mut App, then_start: bool) {
     let paths = app.paths.clone();
     let installed = app.core.version.clone();
     let start = then_start || app.core.status.running;
-    let (sup, ours) = (app.core.sup, app.core.ours || !app.core.status.running);
+    let sup = app.core.sup;
     spawn_busy(app, "core", async move {
         let rel = match crate::core::latest_release(&mirror).await {
             Ok(r) => r,
@@ -402,12 +465,11 @@ pub fn upgrade_core(app: &mut App, then_start: bool) {
         };
         let _ = tx.send(Msg::Latest(Ok(rel.clone())));
         if installed.as_deref() == Some(rel.tag.as_str()) {
-            let _ = tx.send(Msg::Toast(tf("core-is-latest", &[("version", (&rel.tag).into())]), false));
+            let _ = tx.send(Msg::Toast(tf("core-is-latest", &[("version", (&rel.tag).into())]), true));
             return;
         }
-        let _ = tx.send(Msg::Toast(tf("core-downloading", &[("version", (&rel.tag).into())]), false));
         let r = crate::core::download_and_install(&rel, &paths).await.map_err(|e| format!("{e:#}"));
-        if r.is_ok() && start && ours {
+        if r.is_ok() && start {
             let p2 = paths.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 let bin = p2.managed_core();
@@ -424,7 +486,6 @@ pub fn upgrade_core(app: &mut App, then_start: bool) {
 pub fn on_upgraded(app: &mut App, r: Result<String, String>) {
     match r {
         Ok(v) => {
-            app.toast(tf("core-upgraded-to", &[("version", (&v).into())]), false);
             app.core.version = Some(v);
             app.core.bin = Some(crate::core::Binary { path: app.paths.managed_core(), source: Source::Managed });
             // a new binary has no file capabilities: TUN would fail at the next start
@@ -444,16 +505,14 @@ pub fn close_selected(app: &mut App) {
     }
     let list = app.conn_list();
     let Some(r) = list.get(app.cn.sel) else { return };
-    let (id, host) = (r.c.id.clone(), r.c.host().to_string());
+    let id = r.c.id.clone();
     app.conns.retain(|c| c.c.id != id);
     let api = app.api.clone();
     let tx = app.tx.clone();
     tokio::spawn(async move {
-        let msg = match api.close_connection(&id).await {
-            Ok(()) => Msg::Toast(tf("connection-closed", &[("host", (&host).into())]), false),
-            Err(e) => Msg::Toast(e.to_string(), true),
-        };
-        let _ = tx.send(msg);
+        if let Err(e) = api.close_connection(&id).await {
+            let _ = tx.send(Msg::Toast(e.to_string(), true));
+        }
     });
 }
 
@@ -470,11 +529,9 @@ pub fn close_all(app: &mut App, confirmed: bool) {
     let api = app.api.clone();
     let tx = app.tx.clone();
     tokio::spawn(async move {
-        let msg = match api.close_all().await {
-            Ok(()) => Msg::Toast(tf("connections-closed", &[("count", n.into())]), false),
-            Err(e) => Msg::Toast(e.to_string(), true),
-        };
-        let _ = tx.send(msg);
+        if let Err(e) = api.close_all().await {
+            let _ = tx.send(Msg::Toast(e.to_string(), true));
+        }
     });
 }
 
@@ -500,7 +557,6 @@ pub fn update_rule_providers(app: &mut App, all: bool) {
     if names.is_empty() {
         return;
     }
-    app.toast(tf("rule-providers-updating", &[("count", names.len().into())]), false);
     let api = app.api.clone();
     let tx = app.tx.clone();
     let ctl = app.ctl.clone();
@@ -532,7 +588,6 @@ fn fetch_profile(app: &mut App, name: String, url: String, is_new: bool) {
     }
     let tx = app.tx.clone();
     let ua = app.settings.v.user_agent.clone();
-    app.toast(tf("profile-downloading", &[("profile", (if name.is_empty() { &url } else { &name }).into()), ("agent", (&ua).into())]), false);
     spawn_busy(app, &key, async move {
         let r = crate::profiles::fetch(&url, &ua).await.map_err(|e| format!("{e:#}"));
         let _ = tx.send(Msg::Fetched(name, is_new.then_some(url), r));
@@ -572,7 +627,6 @@ pub fn on_fetched(app: &mut App, name: String, new_url: Option<String>, r: Resul
         app.profiles.active = Some(name.clone());
     }
     let _ = app.profiles.save(&app.paths);
-    app.toast(tf("item-updated", &[("name", (&name).into())]), false);
     if first || app.profiles.active.as_deref() == Some(name.as_str()) {
         app.regenerate(true);
     }
@@ -605,7 +659,7 @@ pub fn use_profile(app: &mut App) {
     let Some(p) = app.profiles.profiles.get(app.pf.sel) else { return };
     let name = p.name.clone();
     if app.profiles.active.as_deref() == Some(name.as_str()) {
-        app.toast(tf("profile-already-active", &[("profile", (&name).into())]), false);
+        app.toast(tf("profile-already-active", &[("profile", (&name).into())]), true);
         return;
     }
     if !app.paths.subscription(&name).exists() {
@@ -615,7 +669,6 @@ pub fn use_profile(app: &mut App) {
     app.profiles.active = Some(name.clone());
     let _ = app.profiles.save(&app.paths);
     app.regenerate(true);
-    app.toast(tf("profile-switched", &[("profile", (&name).into())]), false);
 }
 
 pub fn ask_delete_profile(app: &mut App) {
@@ -637,7 +690,6 @@ fn delete_profile(app: &mut App, name: &str) {
     let _ = std::fs::remove_file(app.paths.subscription(name));
     let _ = app.profiles.save(&app.paths);
     app.pf.sel = app.pf.sel.min(app.profiles.profiles.len().saturating_sub(1));
-    app.toast(tf("item-deleted", &[("name", name.into())]), false);
 }
 
 pub fn edit_overrides(app: &mut App) {
@@ -672,7 +724,6 @@ pub fn after_edit(app: &mut App, then: AfterEdit) {
         AfterEdit::Rules(name) | AfterEdit::Overrides(name) => {
             if app.profiles.active.as_deref() == Some(name.as_str()) {
                 app.regenerate(true);
-                app.toast(t("reloaded"), false);
             }
         }
         AfterEdit::Settings => {

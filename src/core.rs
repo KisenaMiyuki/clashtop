@@ -154,7 +154,7 @@ fn proc_start_secs(pid: u32) -> Option<i64> {
 }
 
 /// The process exists and isn't a zombie waiting to be reaped.
-fn alive(pid: u32) -> bool {
+pub fn alive(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
         .and_then(|s| s.rsplit_once(')').map(|(_, rest)| !rest.trim_start().starts_with('Z')))
@@ -184,22 +184,9 @@ fn background_pid(paths: &Paths, bin: &Path) -> Option<u32> {
     same_file(&exe, bin).then_some(pid)
 }
 
-/// Any running mihomo-looking process (for an external core or one started elsewhere).
-pub fn find_any_pid() -> Option<u32> {
-    let dir = std::fs::read_dir("/proc").ok()?;
-    for e in dir.flatten() {
-        let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
-        if !alive(pid) {
-            continue;
-        }
-        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        if comm.trim() == "mihomo" || comm.trim().starts_with("mihomo-") || comm.trim() == "clash-meta" {
-            return Some(pid);
-        }
-    }
-    None
-}
-
+/// The tracked core only: the systemd unit's main process, or the process
+/// in the pid file if it runs the configured binary. Other cores are found
+/// by [`crate::others`] and never counted here.
 pub fn status(sup: Supervisor, paths: &Paths, bin: Option<&Path>) -> Status {
     let pid = match sup {
         Supervisor::Systemd => systemctl(&["show", "-p", "MainPID", "--value", UNIT])
@@ -208,7 +195,6 @@ pub fn status(sup: Supervisor, paths: &Paths, bin: Option<&Path>) -> Status {
             .filter(|p| *p > 0),
         Supervisor::Background => bin.and_then(|b| background_pid(paths, b)),
     };
-    let pid = pid.or_else(find_any_pid);
     Status { running: pid.is_some(), pid, since: pid.and_then(proc_start_secs) }
 }
 

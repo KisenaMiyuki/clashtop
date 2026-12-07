@@ -21,7 +21,9 @@ for f in sorted((root / "src").rglob("*.rs")):
     for m in re.finditer(r'\bt\(if [^{]+\{ "([^"]+)" \} else \{ "([^"]+)" \}\)', f.read_text()):
         for g in m.groups():
             used.setdefault(g, f.relative_to(root))
-skip = {"=", "", "a", "false", "no-such-id", "default", "gruvbox-dark", "nord", "tokyo-night", "daylight"}
+skip = {"=", "", "a", "false", "no-such-id", "default", "gruvbox-dark", "nord", "tokyo-night", "daylight",
+        # process names in src/others.rs
+        "mihomo", "clash-rs"}
 missing = sorted(k for k in used if k not in en and not k.startswith("=") and k not in skip and re.fullmatch(r"[a-z][a-z0-9-]*", k))
 for k in missing:
     print(f"{k}\t{used[k]}")

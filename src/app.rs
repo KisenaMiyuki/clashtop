@@ -9,8 +9,9 @@ use tokio::task::JoinHandle;
 
 use crate::api::{Api, Configs, Connection, LogLine, Proxy, ProxyProvider, Rule, RuleProvider, Snapshot, Traffic, Version};
 use crate::core::{Binary, Release, Status, Supervisor};
-use crate::i18n::{t, tf};
+use crate::i18n::t;
 use crate::live::Control;
+use crate::others::{OtherCore, Ours, Place, Risk};
 use crate::paths::Paths;
 use crate::platform::{Kind, NetInfo};
 use crate::profiles::Index;
@@ -120,8 +121,6 @@ pub struct CoreInfo {
     pub version: Option<String>,
     pub sup: Supervisor,
     pub status: Status,
-    /// The running core was started by clashtop (our unit or our pid file).
-    pub ours: bool,
     pub cap_proc: Option<bool>,
     pub cap_file: Option<bool>,
     pub latest: Option<Release>,
@@ -219,6 +218,8 @@ pub enum Msg {
     Upgraded(Result<String, String>),
     CoreActed,
     Net(Box<NetInfo>),
+    /// Other cores found in one place; replaces that place's list.
+    Others(Place, Vec<OtherCore>),
 }
 
 pub const HIST: usize = 600;
@@ -275,6 +276,12 @@ pub struct App {
     pub profile_warnings: Vec<String>,
     pub tun_failed: bool,
 
+    /// Other mihomo/Clash cores, found from outside and never contacted.
+    pub others: Vec<OtherCore>,
+    /// The ones already warned about, so a toast shows once per new core.
+    others_seen: HashSet<(Place, u32)>,
+    last_windows_check: Option<Instant>,
+
     pub quit: bool,
     pub external: Option<External>,
     pub started: Instant,
@@ -307,7 +314,6 @@ impl App {
             bin,
             sup: Supervisor::Background,
             status: Status::default(),
-            ours: false,
             cap_proc: None,
             cap_file: None,
             latest: None,
@@ -359,6 +365,9 @@ impl App {
             profiles,
             profile_warnings: vec![],
             tun_failed: false,
+            others: vec![],
+            others_seen: HashSet::new(),
+            last_windows_check: None,
             quit: false,
             external: None,
             started: Instant::now(),
@@ -387,8 +396,79 @@ impl App {
         self.tasks = crate::live::spawn(self.api.clone(), self.tx.clone(), self.ctl.clone());
     }
 
+    /// A toast stays up longer the more there is to read.
     pub fn toast(&mut self, text: impl Into<String>, err: bool) {
-        self.toast = Some(Toast { text: text.into(), err, until: Instant::now() + Duration::from_millis(if err { 6000 } else { 3600 }) });
+        let text = text.into();
+        let ms = (1200 + 45 * crate::text::width(&text) as u64).max(if err { 5000 } else { 3200 });
+        self.toast = Some(Toast { text, err, until: Instant::now() + Duration::from_millis(ms) });
+    }
+
+    // ───────────── other cores ─────────────
+
+    /// clashtop's own ports and network, which decide what another core means.
+    pub fn ours(&self) -> Ours {
+        let api = crate::live::controller_port(&self.settings.v.controller).unwrap_or(9090);
+        Ours { ports: [self.settings.v.port, api], mirrored: self.net.wsl_mirrored, tun_on: self.tun_on(), wsl: self.platform == Kind::Wsl }
+    }
+
+    /// The other core that matters most, with what it means.
+    pub fn worst_other(&self) -> Option<(&OtherCore, Risk)> {
+        let ours = self.ours();
+        crate::others::worst(&self.others, &ours).map(|o| (o, o.risk(&ours)))
+    }
+
+    /// Ports of clashtop's that another core holds.
+    pub fn taken_by_others(&self) -> Vec<u16> {
+        let ours = self.ours();
+        let mut v: Vec<u16> = self.others.iter().flat_map(|o| o.taken(&ours)).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// Shows the warning about the other core that matters most. False if
+    /// there is none.
+    pub fn warn_other(&mut self) -> bool {
+        let ours = self.ours();
+        let Some((o, risk)) = self.worst_other() else { return false };
+        let text = o.message(&ours);
+        self.toast(text, matches!(risk, Risk::Ports(_)));
+        true
+    }
+
+    fn on_others(&mut self, place: Place, found: Vec<OtherCore>) {
+        self.others.retain(|o| o.place != place);
+        self.others.extend(found);
+        let ours = self.ours();
+        // a toast for the newly found core that matters most
+        let new: Vec<OtherCore> = self.others.iter().filter(|o| o.place == place && !self.others_seen.contains(&(o.place, o.pid))).cloned().collect();
+        self.others_seen.retain(|k| k.0 != place);
+        self.others_seen.extend(self.others.iter().filter(|o| o.place == place).map(|o| (o.place, o.pid)));
+        if let Some(o) = crate::others::worst(&new, &ours) {
+            // a lesser core doesn't replace a warning that is still showing
+            let worst = self.worst_other().map(|(w, _)| (w.place, w.pid)) == Some((o.place, o.pid));
+            if worst || self.toast.is_none() {
+                self.toast(o.message(&ours), matches!(o.risk(&ours), Risk::Ports(_)));
+            }
+        }
+    }
+
+    /// Looks for cores on Windows through WSL interop, at most every 15 s:
+    /// each look runs three Windows programs.
+    fn check_windows_cores(&mut self) {
+        if self.platform != Kind::Wsl || self.is_busy("windows-cores") {
+            return;
+        }
+        if self.last_windows_check.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
+            return;
+        }
+        self.last_windows_check = Some(Instant::now());
+        self.busy.insert("windows-cores".into());
+        let tx = self.tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = tx.send(Msg::Others(Place::Windows, crate::others::find_windows()));
+            let _ = tx.send(Msg::Done("windows-cores".into()));
+        });
     }
 
     pub fn is_busy(&self, k: &str) -> bool {
@@ -397,22 +477,6 @@ impl App {
 
     pub fn mode(&self) -> String {
         self.configs.as_ref().map(|c| c.mode.to_lowercase()).filter(|m| !m.is_empty()).unwrap_or_else(|| self.settings.v.mode.clone())
-    }
-
-    /// mihomo answers on the controller address but clashtop didn't start it:
-    /// another client, a core started by hand, or, in mirrored WSL, a proxy
-    /// client on Windows (Windows and WSL share localhost there).
-    pub fn core_external(&self) -> bool {
-        self.online && !self.core.ours
-    }
-
-    /// Why s and r won't touch an external core.
-    pub fn external_core_message(&self) -> String {
-        let mut m = t("core-not-started-by-clashtop");
-        if self.net.wsl_mirrored {
-            m = format!("{m} · {}", t("core-external-windows-hint"));
-        }
-        m
     }
 
     /// The name of mihomo's own TUN device, which isn't someone else's TUN.
@@ -568,6 +632,7 @@ impl App {
                 self.online = false;
                 self.offline_reason = why;
                 self.traffic = Traffic::default();
+                self.memory = 0;
             }
             Msg::Traffic(tr) => self.traffic = tr,
             Msg::Memory(m) => self.memory = m,
@@ -587,6 +652,7 @@ impl App {
                 self.busy.remove(&k);
             }
             Msg::Core(c) => {
+                self.ctl.set_tracked(c.status.pid);
                 let latest = self.core.latest.take();
                 let latest_err = self.core.latest_err.take();
                 self.core = *c;
@@ -611,6 +677,7 @@ impl App {
             Msg::TunApplied(want, r) => self.on_tun_applied(want, r),
             Msg::Upgraded(r) => self.on_upgraded(r),
             Msg::Net(n) => self.net = *n,
+            Msg::Others(place, found) => self.on_others(place, found),
             Msg::CoreActed => {
                 self.check_core();
                 self.ctl.poke.notify_one();
@@ -704,6 +771,7 @@ impl App {
         if self.last_core_check.elapsed() > Duration::from_secs(5) {
             self.check_core();
         }
+        self.check_windows_cores();
         if self.last_profile_check.elapsed() > Duration::from_secs(60) {
             self.last_profile_check = Instant::now();
             self.update_due_profiles();
@@ -728,20 +796,12 @@ impl App {
             };
             let sup = crate::core::supervisor();
             let status = crate::core::status(sup, &paths, bin.as_ref().map(|b| b.path.as_path()));
-            let ours = match sup {
-                Supervisor::Systemd => std::process::Command::new("systemctl")
-                    .args(["--user", "is-active", crate::core::UNIT])
-                    .output()
-                    .is_ok_and(|o| o.status.success()),
-                Supervisor::Background => std::fs::read_to_string(paths.pid_file())
-                    .ok()
-                    .and_then(|s| s.trim().parse::<u32>().ok())
-                    .is_some_and(|p| Some(p) == status.pid),
-            };
             let cap_proc = if crate::core::is_root() { Some(true) } else { status.pid.and_then(crate::core::proc_has_net_admin) };
             let cap_file = bin.as_ref().and_then(|b| crate::core::file_has_net_admin(&b.path));
-            let info = CoreInfo { bin, version, sup, status, ours, cap_proc, cap_file, latest: None, latest_err: None };
+            let info = CoreInfo { bin, version, sup, status, cap_proc, cap_file, latest: None, latest_err: None };
+            let tracked = info.status.pid;
             let _ = tx.send(Msg::Core(Box::new(info)));
+            let _ = tx.send(Msg::Others(Place::Local, crate::others::find_local(tracked)));
             // interfaces come and go (TUN, VPNs), so the network card is re-read too
             let _ = tx.send(Msg::Net(Box::new(crate::platform::gather(platform))));
         });
@@ -772,8 +832,8 @@ impl App {
     /// Writes a setting, reports what was written, and applies it.
     pub fn save_setting(&mut self, key: &str, literal: &str) -> bool {
         match self.settings.set(key, literal) {
-            Ok(assign) => {
-                self.toast(tf("setting-saved-to", &[("assignment", (&assign).into()), ("file", "settings.toml".into())]), false);
+            // the new value shows where it was changed; only a failure gets a toast
+            Ok(_) => {
                 self.apply_settings(key);
                 true
             }

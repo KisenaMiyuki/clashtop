@@ -117,18 +117,20 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     } else if !app.online {
         vec![p(format!("○ {}", t("stopped")), g.t.err)]
     } else {
-        let sup = if app.core_external() {
-            t("external")
-        } else {
-            match c.sup {
-                crate::core::Supervisor::Systemd => "systemd".to_string(),
-                crate::core::Supervisor::Background => t("background"),
-            }
+        let sup = match c.sup {
+            crate::core::Supervisor::Systemd => "systemd".to_string(),
+            crate::core::Supervisor::Background => t("background"),
         };
-        let bg = (c.sup == crate::core::Supervisor::Background && c.ours) || app.core_external();
+        let bg = c.sup == crate::core::Supervisor::Background;
         vec![p(format!("● {}", t("running")), g.t.ok), p(format!(" · {sup}"), if bg { g.t.warn } else { g.t.dim })]
     };
-    let bottom = vec![key(g, "s", if app.online { "stop" } else { "start" }), key(g, "r", "restart"), key(g, "T", "=tun")];
+    // while another core holds clashtop's ports, f takes r's place
+    let blocked = !app.taken_by_others().is_empty();
+    let bottom = vec![
+        key(g, "s", if app.online { "stop" } else { "start" }),
+        if blocked { key(g, "f", "free-ports") } else { key(g, "r", "restart") },
+        key(g, "T", "=tun"),
+    ];
     g.boxed(x, y, w, h, g.t.box_core, &ttl(g, &t("core"), None), BoxOpts { right: vec![right], bottom, ..Default::default() });
 
     let version_row = match (&c.bin, app.online) {
@@ -168,10 +170,7 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     } else {
         vec![p("○ proxy.env", g.t.dim), p(format!(" · {}", t("not-in-this-shell")), g.t.dim)]
     };
-    let service = if app.core_external() {
-        let who = if app.net.wsl_mirrored { t("maybe-a-windows-client") } else { t("started-outside-clashtop") };
-        kv("service", vec![p(t("external"), g.t.warn), p(format!(" · {who}"), g.t.dim)], 1)
-    } else if c.ours && c.sup == crate::core::Supervisor::Background {
+    let service = if c.status.running && c.sup == crate::core::Supervisor::Background {
         kv("service", vec![p(t("background"), g.t.warn), p(format!(" · {}", t("no-restart-on-crash")), g.t.dim)], 2)
     } else if c.bin.as_ref().is_some_and(|b| b.source == Source::External) {
         kv("core", vec![p(crate::paths::Paths::pretty(&c.bin.as_ref().map(|b| b.path.clone()).unwrap_or_default()), g.t.dim)], 5)
@@ -179,6 +178,8 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         None
     };
     let ctrl_port = app.settings.v.controller.rsplit(':').next().unwrap_or("").to_string();
+    // the value column is w - 4 - 10 cells wide; the tag must fit it uncut
+    let other = other_tag(g, app, (w as usize).saturating_sub(14));
     let rows = vec![
         kv("=mihomo", version_row, 0),
         kv("uptime", uptime, 3),
@@ -189,9 +190,25 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         kv("caps", caps, 1),
         kv("env-proxy", env, 3),
         service,
+        other,
         kv("ports", vec![p(format!("{} ", t("mixed")), g.t.dim), p(app.settings.v.port.to_string(), g.t.fg), p("  api ", g.t.dim), p(ctrl_port, g.t.fg)], 4),
     ];
     kv_lines(g, x + 2, y + 1, w as usize - 4, h as usize - 2, rows, 10);
+}
+
+/// The core card's row about another core: `! FlClash · :7890`. The last
+/// word (taken port, TUN, pid or ok) is never cut; a long name is shortened.
+pub fn other_tag(g: &Canvas, app: &App, vw: usize) -> Option<Kv> {
+    use crate::others::Risk;
+    let (o, risk) = app.worst_other()?;
+    let ours = app.ours();
+    let col = match risk {
+        Risk::Ports(_) => g.t.err,
+        Risk::Ok => g.t.dim,
+        _ => g.t.warn,
+    };
+    let (head, tail) = o.tag(&ours, vw);
+    kv(o.label(&ours), vec![p(head, col), p(tail, g.t.dim)], 1)
 }
 
 fn usage_meter(g: &mut Canvas, x: i32, y: i32, w: usize, used: u64, total: u64) {

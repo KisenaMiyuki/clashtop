@@ -412,8 +412,6 @@ tui-suspended-for-the-sudo-prompt-simulated = TUI suspended for the sudo prompt 
 check-at-least-one-profile-with-space = check at least one profile with space
 core-has-cap-net-admin = core has CAP_NET_ADMIN
 tun-on-status = TUN on
-tun-turned-on = tun on
-tun-turned-off = tun off
 grant-the-capability-again-before-using-tun = grant the capability again before using TUN
 core-upgraded = core upgraded
 the-new-binary-lost-cap-net-admin = the new binary lost CAP_NET_ADMIN, so TUN is off
@@ -446,7 +444,6 @@ default-applies = default applies
 value-kept = value kept
 rule-deleted = rule deleted
 no-systemd-user-manager-found = no systemd user manager found
-started-mihomo-as-a-background-process = started mihomo as a background process
 systemd-user-manager-found = systemd user manager found
 settings-toml-changed-on-disk = settings.toml changed on disk
 cant-be-read-keeping-the-last-good = can't be read, keeping the last good settings
@@ -511,29 +508,10 @@ setting-desc-core-upgrade = Download and install the latest mihomo release from 
 # Variables marked "translated" are passed already translated by the app (a label, a setting name, a mode name).
 
 saved-to = saved to { $file }
-reloaded = reloaded
-setting-saved-to = { $assignment } saved to { $file }
 setting-saved = { $assignment } saved
-item-updated = { $name } updated
-connections-closed = { $count ->
-    [one] closed 1 connection
-   *[other] closed { $count } connections
-}
-connection-closed = closed { $host }
-profile-switched = switched to { $profile }
 # $mode: translated
-mode-changed = mode → { $mode }
-group-tested = { $count ->
-    [one] tested 1 proxy in { $group }
-   *[other] tested { $count } proxies in { $group }
-}
 group-pinned = pinned { $group } to the dashboard
 group-unpinned = unpinned { $group }
-rule-providers-updating = { $count ->
-    [one] updating 1 rule provider
-   *[other] updating { $count } rule providers
-}
-item-deleted = deleted { $name }
 count-proxies = { $count ->
     [one] 1 proxy
    *[other] { $count } proxies
@@ -607,7 +585,6 @@ group-present = has { $group }
 key-removed = removed { $key } from settings.toml
 key-renamed = renamed { $old } to { $new }
 # $value: translated
-key-reset = { $key } reset to { $value }
 key-added-default = added { $assignment } (the default) to settings.toml
 # $setting: translated
 setting-at-lowest = { $setting } is already at its lowest: { $value }
@@ -618,9 +595,6 @@ group-picks-itself = { $group } is { $type }; it picks the node itself
 profile-already-active = { $profile } is already active
 profile-is-local = { $profile } is a local file; it reloads when saved
 profile-http-403 = { $profile }: HTTP 403 again, kept the old copy
-core-downloading = downloading mihomo { $version } from GitHub releases …
-profile-downloading = downloading { $profile } with User-Agent { $agent }
-core-upgraded-to = core upgraded to { $version }
 core-is-latest = { $version } is the latest release
 http-proxy-apps-still-proxied = apps using http_proxy still go through { $port }
 theme-is-built-in = { $theme } is built in; copy it to { $dir } to make your own
@@ -693,17 +667,12 @@ then = then
 vpn = vpn
 wifi = wifi
 core-external-not-updated = mihomo at { $path } isn't managed by clashtop; update it the way you installed it
-core-not-started-by-clashtop = mihomo wasn't started by clashtop; stop it where it was started
 core-offline-install-hint = download the release file and run: clashtop core install FILE
-core-restarted = mihomo restarted
-core-started-systemd = started mihomo as a systemd user service
-core-stopped-toast = mihomo stopped
 mihomo-stopped-s-starts = mihomo is stopped · s starts it again
 no-core-found = no mihomo core found
 profile-cant-delete-active = switch to another profile before deleting the active one
 profile-not-downloaded = this profile hasn't downloaded yet; u updates it
 profile-url-invalid = enter an http:// or https:// subscription URL
-setcap-done-restarting = capability granted; restarting mihomo
 setcap-failed = setcap failed; TUN stays off
 settings-toml-has-an-error = settings.toml has an error; clashtop keeps the last good settings
 tun-failed-see-logs = TUN didn't come up; the Logs screen shows why
@@ -712,13 +681,40 @@ no-traffic-yet = no traffic yet
 another-tun-or-vpn = another TUN or VPN
 dns-tunnelling = dns tunnelling
 localhost-shared-with-windows = localhost shared with Windows
-maybe-a-windows-client = maybe a Windows client
-started-outside-clashtop = started outside clashtop
 windows-apps-can-use-it = Windows apps can use it
 windows-tun-or-vpn = Windows TUN or VPN
 core-exited = mihomo exited right after starting: { $error }
 core-exited-see-log = mihomo exited right after starting; see { $log }
-core-external-windows-hint = in mirrored mode a Windows proxy client shares these ports; change proxy.port and controller.address to run clashtop's own
 port-in-use = port { $port } is already in use; change { $key } in settings (o)
 port-in-use-mirrored = port { $port } is already in use, maybe by a Windows app (mirrored networking shares ports); change { $key } in settings (o)
 tun-double-proxy = TUN on; { $iface } looks like another TUN or VPN, so traffic may go through two proxies
+
+## Other cores: found from outside, never controlled
+other-tag-ok = ok
+other-on-windows = { $name } on Windows
+other-in-wsl = another { $name } in WSL
+other-local = another { $name } on this machine
+other-holds-ports = holds ports { $ports }
+other-blocks-start = clashtop's core can't start while it does
+other-apps-reach-it = apps set to { $addr } reach it, not clashtop
+other-windows-system-proxy = if it sets the Windows system proxy, WSL can copy it into http_proxy
+other-f-moves = f moves clashtop to free ports
+other-tun-on = TUN on
+other-tun-double-proxy = WSL traffic may pass through it as well, so apps can go through two proxies
+other-tun-ours-on = clashtop's TUN is on too, which makes this likely
+other-tun-ours-off = turning on clashtop's TUN as well makes this more likely
+other-left-alone = clashtop won't stop or change it
+other-wsl-risk = if it turns on TUN or takes clashtop's ports, traffic may go through two proxies
+other-ports = ports { $ports }
+other-no-tun = no TUN
+other-no-conflict = no conflict with clashtop's core
+other-none-found = no other core found
+other-no-port-conflict = no port conflict to fix
+other-moved = clashtop moved to ports { $mixed } (mixed) and { $api } (api)
+other-source-again = run source proxy.env again in open shells
+other-port-taken = port { $port } is taken
+free-ports = free ports
+help-other-warning = why: the other-core warning
+help-free-ports = move to free ports
+offline-core-not-running = clashtop's core isn't running
+offline-port-not-ours = port { $port } is held by another program

@@ -2,7 +2,7 @@
 
 use crate::actions::{MODES, mode_name};
 use crate::app::{App, Confirm};
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::text;
 
 use super::canvas::{BoxOpts, Canvas, p, pb};
@@ -97,14 +97,27 @@ pub fn stopped(g: &mut Canvas, app: &App) {
     let h = 8;
     let (x, y) = center(g, w, h);
     let title = if app.ever_online || app.core.bin.is_some() { t("core-stopped") } else { t("core-not-running") };
-    g.boxed(x, y, w, h, g.t.err, &ttl(g, &title, None), BoxOpts { bottom: vec![key(g, "s", "start")], ..Default::default() });
+    let taken = app.taken_by_others();
+    let mut bottom = vec![key(g, "s", "start")];
+    if !taken.is_empty() {
+        bottom.push(key(g, "f", "free-ports"));
+    }
+    g.boxed(x, y, w, h, g.t.err, &ttl(g, &title, None), BoxOpts { bottom, ..Default::default() });
     let iw = w as usize - 6;
     g.line(x + 3, y + 2, iw, &[pb(t("this-screen-needs-a-running-core"), g.t.title)]);
     g.line(x + 3, y + 3, iw, &[p(t("profiles-and-settings-still-work"), g.t.dim)]);
-    let hint = if app.core.bin.is_none() { t("core-s-downloads") } else { t("s-starts-it-again") };
-    g.line(x + 3, y + 4, iw, &[p(hint, g.t.fg)]);
+    if let Some(port) = taken.first() {
+        let taken = tf("other-port-taken", &[("port", (&port.to_string()).into())]);
+        g.line(x + 3, y + 4, iw, &[p(format!("! {taken}"), g.t.err), p(" · ", g.t.dim), pb("f", g.t.hi), p(format!(" {}", t("free-ports")), g.t.fg)]);
+    } else {
+        let hint = if app.core.bin.is_none() { t("core-s-downloads") } else { t("s-starts-it-again") };
+        g.line(x + 3, y + 4, iw, &[p(hint, g.t.fg)]);
+    }
     if !app.offline_reason.is_empty() {
-        g.line(x + 3, y + 5, iw, &[p(format!("{} · {}", app.api.base(), app.offline_reason), g.t.dim)]);
+        // the reason matters more than the address when both don't fit
+        let full = format!("{} · {}", app.api.base(), app.offline_reason);
+        let line = if text::width(&full) <= iw { full } else { app.offline_reason.clone() };
+        g.line(x + 3, y + 5, iw, &[p(line, g.t.dim)]);
     }
 }
 
@@ -117,6 +130,8 @@ pub fn help(g: &mut Canvas, app: &App) {
         ("m", "help-mode"),
         ("T", "help-tun"),
         ("s", "start-or-stop-core"),
+        ("w", "help-other-warning"),
+        ("f", "help-free-ports"),
         ("o , F2", "settings"),
         ("O", "theme"),
         ("?", "help"),
