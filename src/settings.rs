@@ -40,11 +40,23 @@ pub struct Def {
     pub default: &'static str,
 }
 
-pub const CATEGORIES: [&str; 5] = ["general", "dashboard", "connection", "proxies", "appearance"];
+pub const CATEGORIES: [&str; 5] = [
+    "general",
+    "dashboard",
+    "connection",
+    "proxies",
+    "appearance",
+];
 
 pub const DELAY_URLS: [(&str, &str); 3] = [
-    ("https://www.gstatic.com/generate_204", "gstatic generate_204"),
-    ("https://cp.cloudflare.com/generate_204", "cloudflare generate_204"),
+    (
+        "https://www.gstatic.com/generate_204",
+        "gstatic generate_204",
+    ),
+    (
+        "https://cp.cloudflare.com/generate_204",
+        "cloudflare generate_204",
+    ),
     ("http://captive.apple.com", "captive.apple.com"),
 ];
 
@@ -59,41 +71,177 @@ pub const LANGUAGES: [(&str, &str); 6] = [
 
 /// Labels starting with `=` are shown as written; others are message ids.
 pub const DEFS: &[Def] = &[
-    Def { key: "refresh", cat: 0, name: "refresh-rate", desc: "setting-desc-refresh", default: "\"1s\"",
-        kind: DefKind::Choice(&[("\"1s\"", "=1s"), ("\"1.5s\"", "=1.5s"), ("\"2s\"", "=2s"), ("\"2.5s\"", "=2.5s"), ("\"3s\"", "=3s")]) },
-    Def { key: "clock", cat: 0, name: "clock", desc: "setting-desc-clock", default: "\"24h\"",
-        kind: DefKind::Choice(&[("\"24h\"", "=24h"), ("\"12h\"", "=12h"), ("\"off\"", "off")]) },
-    Def { key: "core.upgrade", cat: 0, name: "mihomo-core", desc: "setting-desc-core-upgrade", default: "", kind: DefKind::Action },
-    Def { key: "confirm_close_all", cat: 0, name: "confirm-close-all", desc: "setting-desc-confirm-close-all", default: "true",
-        kind: DefKind::Choice(&[("true", "on"), ("false", "off")]) },
-    Def { key: "traffic.scale", cat: 1, name: "traffic-scale", desc: "setting-desc-traffic-scale", default: "\"separate\"",
-        kind: DefKind::Choice(&[("\"separate\"", "separate"), ("\"shared\"", "shared")]) },
-    Def { key: "controller.address", cat: 2, name: "controller-address", desc: "setting-desc-controller-address", default: "\"127.0.0.1:9090\"",
-        kind: DefKind::Text(TextKind::HostPort) },
-    Def { key: "controller.secret", cat: 2, name: "controller-secret", desc: "setting-desc-controller-secret", default: "\"\"",
-        kind: DefKind::Text(TextKind::Password) },
-    Def { key: "proxy.port", cat: 2, name: "mixed-port", desc: "setting-desc-proxy-port", default: "7890", kind: DefKind::Text(TextKind::Port) },
-    Def { key: "proxy.bind", cat: 2, name: "bind-address", desc: "setting-desc-proxy-bind", default: "\"127.0.0.1\"", kind: DefKind::Text(TextKind::Ip) },
-    Def { key: "env.no_proxy", cat: 2, name: "no-proxy-hosts", desc: "setting-desc-env-no-proxy", default: "[\"localhost\", \"127.0.0.1\", \"::1\"]",
-        kind: DefKind::Text(TextKind::List) },
-    Def { key: "delay.url", cat: 3, name: "delay-test-url", desc: "setting-desc-delay-url", default: "\"https://www.gstatic.com/generate_204\"",
+    Def {
+        key: "refresh",
+        cat: 0,
+        name: "refresh-rate",
+        desc: "setting-desc-refresh",
+        default: "\"1s\"",
+        kind: DefKind::Choice(&[
+            ("\"1s\"", "=1s"),
+            ("\"1.5s\"", "=1.5s"),
+            ("\"2s\"", "=2s"),
+            ("\"2.5s\"", "=2.5s"),
+            ("\"3s\"", "=3s"),
+        ]),
+    },
+    Def {
+        key: "clock",
+        cat: 0,
+        name: "clock",
+        desc: "setting-desc-clock",
+        default: "\"24h\"",
+        kind: DefKind::Choice(&[("\"24h\"", "=24h"), ("\"12h\"", "=12h"), ("\"off\"", "off")]),
+    },
+    Def {
+        key: "core.upgrade",
+        cat: 0,
+        name: "mihomo-core",
+        desc: "setting-desc-core-upgrade",
+        default: "",
+        kind: DefKind::Action,
+    },
+    Def {
+        key: "confirm_close_all",
+        cat: 0,
+        name: "confirm-close-all",
+        desc: "setting-desc-confirm-close-all",
+        default: "true",
+        kind: DefKind::Choice(&[("true", "on"), ("false", "off")]),
+    },
+    Def {
+        key: "traffic.scale",
+        cat: 1,
+        name: "traffic-scale",
+        desc: "setting-desc-traffic-scale",
+        default: "\"separate\"",
+        kind: DefKind::Choice(&[("\"separate\"", "separate"), ("\"shared\"", "shared")]),
+    },
+    Def {
+        key: "controller.address",
+        cat: 2,
+        name: "controller-address",
+        desc: "setting-desc-controller-address",
+        default: "\"127.0.0.1:9090\"",
+        kind: DefKind::Text(TextKind::HostPort),
+    },
+    Def {
+        key: "controller.secret",
+        cat: 2,
+        name: "controller-secret",
+        desc: "setting-desc-controller-secret",
+        default: "\"\"",
+        kind: DefKind::Text(TextKind::Password),
+    },
+    Def {
+        key: "proxy.port",
+        cat: 2,
+        name: "mixed-port",
+        desc: "setting-desc-proxy-port",
+        default: "7890",
+        kind: DefKind::Text(TextKind::Port),
+    },
+    Def {
+        key: "proxy.bind",
+        cat: 2,
+        name: "bind-address",
+        desc: "setting-desc-proxy-bind",
+        default: "\"127.0.0.1\"",
+        kind: DefKind::Text(TextKind::Ip),
+    },
+    Def {
+        key: "env.no_proxy",
+        cat: 2,
+        name: "no-proxy-hosts",
+        desc: "setting-desc-env-no-proxy",
+        default: "[\"localhost\", \"127.0.0.1\", \"::1\"]",
+        kind: DefKind::Text(TextKind::List),
+    },
+    Def {
+        key: "delay.url",
+        cat: 3,
+        name: "delay-test-url",
+        desc: "setting-desc-delay-url",
+        default: "\"https://www.gstatic.com/generate_204\"",
         kind: DefKind::Choice(&[
             ("\"https://www.gstatic.com/generate_204\"", "=gstatic"),
             ("\"https://cp.cloudflare.com/generate_204\"", "=cloudflare"),
             ("\"http://captive.apple.com\"", "=apple"),
-        ]) },
-    Def { key: "delay.timeout", cat: 3, name: "delay-timeout", desc: "setting-desc-delay-timeout", default: "5000",
-        kind: DefKind::Choice(&[("2000", "=2000 ms"), ("3000", "=3000 ms"), ("5000", "=5000 ms")]) },
-    Def { key: "nodes.sort", cat: 3, name: "node-order", desc: "setting-desc-nodes-sort", default: "\"subscription\"",
-        kind: DefKind::Choice(&[("\"subscription\"", "subscription-order"), ("\"delay\"", "delay"), ("\"name\"", "name")]) },
-    Def { key: "subscription.user_agent", cat: 3, name: "subscription-agent", desc: "setting-desc-subscription-user-agent", default: "\"clash.meta\"",
-        kind: DefKind::Text(TextKind::Text) },
-    Def { key: "theme", cat: 4, name: "theme", desc: "setting-desc-theme", default: "\"default\"",
-        kind: DefKind::Choice(&[("\"default\"", "=default"), ("\"gruvbox-dark\"", "=gruvbox-dark"), ("\"nord\"", "=nord"), ("\"tokyo-night\"", "=tokyo-night"), ("\"daylight\"", "=daylight")]) },
-    Def { key: "colors", cat: 4, name: "colors", desc: "setting-desc-colors", default: "\"auto\"",
-        kind: DefKind::Choice(&[("\"auto\"", "auto"), ("\"truecolor\"", "=truecolor"), ("\"256\"", "=256")]) },
-    Def { key: "language", cat: 4, name: "language", desc: "setting-desc-language", default: "\"en\"",
-        kind: DefKind::Choice(&[("\"en\"", "=English"), ("\"zh-Hans\"", "=简体中文"), ("\"zh-Hant\"", "=繁體中文"), ("\"lzh\"", "=文言"), ("\"zh-x-meow\"", "=喵喵中文"), ("\"ja\"", "=日本語")]) },
+        ]),
+    },
+    Def {
+        key: "delay.timeout",
+        cat: 3,
+        name: "delay-timeout",
+        desc: "setting-desc-delay-timeout",
+        default: "5000",
+        kind: DefKind::Choice(&[
+            ("2000", "=2000 ms"),
+            ("3000", "=3000 ms"),
+            ("5000", "=5000 ms"),
+        ]),
+    },
+    Def {
+        key: "nodes.sort",
+        cat: 3,
+        name: "node-order",
+        desc: "setting-desc-nodes-sort",
+        default: "\"subscription\"",
+        kind: DefKind::Choice(&[
+            ("\"subscription\"", "subscription-order"),
+            ("\"delay\"", "delay"),
+            ("\"name\"", "name"),
+        ]),
+    },
+    Def {
+        key: "subscription.user_agent",
+        cat: 3,
+        name: "subscription-agent",
+        desc: "setting-desc-subscription-user-agent",
+        default: "\"clash.meta\"",
+        kind: DefKind::Text(TextKind::Text),
+    },
+    Def {
+        key: "theme",
+        cat: 4,
+        name: "theme",
+        desc: "setting-desc-theme",
+        default: "\"default\"",
+        kind: DefKind::Choice(&[
+            ("\"default\"", "=default"),
+            ("\"gruvbox-dark\"", "=gruvbox-dark"),
+            ("\"nord\"", "=nord"),
+            ("\"tokyo-night\"", "=tokyo-night"),
+            ("\"daylight\"", "=daylight"),
+        ]),
+    },
+    Def {
+        key: "colors",
+        cat: 4,
+        name: "colors",
+        desc: "setting-desc-colors",
+        default: "\"auto\"",
+        kind: DefKind::Choice(&[
+            ("\"auto\"", "auto"),
+            ("\"truecolor\"", "=truecolor"),
+            ("\"256\"", "=256"),
+        ]),
+    },
+    Def {
+        key: "language",
+        cat: 4,
+        name: "language",
+        desc: "setting-desc-language",
+        default: "\"en\"",
+        kind: DefKind::Choice(&[
+            ("\"en\"", "=English"),
+            ("\"zh-Hans\"", "=简体中文"),
+            ("\"zh-Hant\"", "=繁體中文"),
+            ("\"lzh\"", "=文言"),
+            ("\"zh-x-meow\"", "=喵喵中文"),
+            ("\"ja\"", "=日本語"),
+        ]),
+    },
 ];
 
 /// Keys clashtop reads that are not in the window: changed by keys (`m`, `T`)
@@ -251,7 +399,8 @@ impl Settings {
                 problems.push((key.to_string(), expected.to_string()));
             }
         };
-        let s = |doc: &DocumentMut, k: &str| lookup(doc, k).and_then(Item::as_str).map(str::to_string);
+        let s =
+            |doc: &DocumentMut, k: &str| lookup(doc, k).and_then(Item::as_str).map(str::to_string);
         let i = |doc: &DocumentMut, k: &str| lookup(doc, k).and_then(Item::as_integer);
         let b = |doc: &DocumentMut, k: &str| lookup(doc, k).and_then(Item::as_bool);
         let doc = &self.doc;
@@ -268,18 +417,31 @@ impl Settings {
         let cca = b(doc, "confirm_close_all");
         check("confirm_close_all", cca.is_some(), "true or false");
         let scale = s(doc, "traffic.scale").filter(|v| v == "separate" || v == "shared");
-        check("traffic.scale", scale.is_some(), "\"separate\" or \"shared\"");
-        let url = s(doc, "delay.url").filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+        check(
+            "traffic.scale",
+            scale.is_some(),
+            "\"separate\" or \"shared\"",
+        );
+        let url =
+            s(doc, "delay.url").filter(|u| u.starts_with("http://") || u.starts_with("https://"));
         check("delay.url", url.is_some(), "an http(s) URL");
         let timeout = i(doc, "delay.timeout").filter(|t| (100..=60000).contains(t));
-        check("delay.timeout", timeout.is_some(), "milliseconds, 100 to 60000");
+        check(
+            "delay.timeout",
+            timeout.is_some(),
+            "milliseconds, 100 to 60000",
+        );
         let sort = match s(doc, "nodes.sort").as_deref() {
             Some("subscription") => Some(NodeSort::Subscription),
             Some("delay") => Some(NodeSort::Delay),
             Some("name") => Some(NodeSort::Name),
             _ => None,
         };
-        check("nodes.sort", sort.is_some(), "\"subscription\", \"delay\" or \"name\"");
+        check(
+            "nodes.sort",
+            sort.is_some(),
+            "\"subscription\", \"delay\" or \"name\"",
+        );
         let theme = s(doc, "theme");
         check("theme", theme.is_some(), "a theme name");
         let colors = match s(doc, "colors").as_deref() {
@@ -288,31 +450,57 @@ impl Settings {
             Some("256") => Some(ColorMode::Ansi256),
             _ => None,
         };
-        check("colors", colors.is_some(), "\"auto\", \"truecolor\" or \"256\"");
+        check(
+            "colors",
+            colors.is_some(),
+            "\"auto\", \"truecolor\" or \"256\"",
+        );
         let lang = s(doc, "language").filter(|l| LANGUAGES.iter().any(|(c, _)| c == l));
-        check("language", lang.is_some(), "en, zh-Hans, zh-Hant, lzh, zh-x-meow or ja");
+        check(
+            "language",
+            lang.is_some(),
+            "en, zh-Hans, zh-Hant, lzh, zh-x-meow or ja",
+        );
         let ctrl = s(doc, "controller.address").filter(|a| validate(TextKind::HostPort, a).is_ok());
         check("controller.address", ctrl.is_some(), "host:port");
         let secret = s(doc, "controller.secret");
         check("controller.secret", secret.is_some(), "text");
-        let port = i(doc, "proxy.port").filter(|p| (1..=65535).contains(p)).map(|p| p as u16);
+        let port = i(doc, "proxy.port")
+            .filter(|p| (1..=65535).contains(p))
+            .map(|p| p as u16);
         check("proxy.port", port.is_some(), "1 to 65535");
         let bind = s(doc, "proxy.bind").filter(|a| validate(TextKind::Ip, a).is_ok());
         check("proxy.bind", bind.is_some(), "an IPv4 or IPv6 address");
-        let no_proxy = lookup(doc, "env.no_proxy").and_then(Item::as_array).map(|a| {
-            a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>()
-        });
+        let no_proxy = lookup(doc, "env.no_proxy")
+            .and_then(Item::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect::<Vec<_>>()
+            });
         check("env.no_proxy", no_proxy.is_some(), "a list of hosts");
-        let ua = s(doc, "subscription.user_agent").filter(|u| !u.is_empty() && u.chars().count() <= 64);
-        check("subscription.user_agent", ua.is_some(), "text, up to 64 characters");
+        let ua =
+            s(doc, "subscription.user_agent").filter(|u| !u.is_empty() && u.chars().count() <= 64);
+        check(
+            "subscription.user_agent",
+            ua.is_some(),
+            "text, up to 64 characters",
+        );
         let mode = s(doc, "mode").filter(|m| ["rule", "global", "direct"].contains(&m.as_str()));
         check("mode", mode.is_some(), "\"rule\", \"global\" or \"direct\"");
         let tun = b(doc, "tun");
         check("tun", tun.is_some(), "true or false");
-        let core_path = s(doc, "core.path").filter(|p| !p.is_empty()).map(|p| expand_home(&p));
+        let core_path = s(doc, "core.path")
+            .filter(|p| !p.is_empty())
+            .map(|p| expand_home(&p));
         let mirror = s(doc, "core.download_mirror").unwrap_or_default();
-        let platform = s(doc, "platform").filter(|p| ["auto", "wsl", "desktop", "server"].contains(&p.as_str()));
-        check("platform", platform.is_some(), "\"auto\", \"wsl\", \"desktop\" or \"server\"");
+        let platform = s(doc, "platform")
+            .filter(|p| ["auto", "wsl", "desktop", "server"].contains(&p.as_str()));
+        check(
+            "platform",
+            platform.is_some(),
+            "\"auto\", \"wsl\", \"desktop\" or \"server\"",
+        );
 
         self.v = Values {
             refresh_ms: refresh.unwrap_or(d.refresh_ms),
@@ -346,7 +534,9 @@ impl Settings {
         if self.broken.is_some() {
             bail!("settings.toml has an error; fix it first (read-only until it parses)");
         }
-        let value: Value = literal.parse().map_err(|e| anyhow!("bad value {literal}: {e}"))?;
+        let value: Value = literal
+            .parse()
+            .map_err(|e| anyhow!("bad value {literal}: {e}"))?;
         // someone else may have edited the file since it was read: apply the edit on top of theirs
         let on_disk = std::fs::read_to_string(&self.path).ok();
         if on_disk != self.loaded_text {
@@ -361,14 +551,20 @@ impl Settings {
             .with_context(|| format!("writing {}", self.path.display()))?;
         self.loaded_text = Some(text);
         self.derive();
-        Ok(format!("{key} = {}", if key == "controller.secret" { "\"••••••••\"".to_string() } else { literal.to_string() }))
+        Ok(format!(
+            "{key} = {}",
+            if key == "controller.secret" {
+                "\"••••••••\"".to_string()
+            } else {
+                literal.to_string()
+            }
+        ))
     }
 
     #[cfg(test)]
     pub fn set_str(&mut self, key: &str, v: &str) -> Result<String> {
         self.set(key, &Value::from(v).to_string())
     }
-
 }
 
 /// Puts a value at a dotted key, keeping the style the file already uses.
@@ -413,7 +609,11 @@ pub fn default_literal(key: &str) -> &'static str {
     if let Some(d) = def(key) {
         return d.default;
     }
-    HIDDEN_KEYS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or("\"\"")
+    HIDDEN_KEYS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| *v)
+        .unwrap_or("\"\"")
 }
 
 fn parse_refresh(s: &str) -> Option<u64> {
@@ -426,7 +626,10 @@ fn parse_refresh(s: &str) -> Option<u64> {
 
 fn expand_home(p: &str) -> PathBuf {
     match p.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
+        Some(rest) => std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(rest),
         None => PathBuf::from(p),
     }
 }
@@ -460,7 +663,11 @@ impl Values {
 
     pub fn refresh_label(&self) -> String {
         let s = self.refresh_ms as f64 / 1000.0;
-        if self.refresh_ms % 1000 == 0 { format!("{}s", self.refresh_ms / 1000) } else { format!("{s:.1}s") }
+        if self.refresh_ms % 1000 == 0 {
+            format!("{}s", self.refresh_ms / 1000)
+        } else {
+            format!("{s:.1}s")
+        }
     }
 
     pub fn proxy_host(&self) -> String {
@@ -478,7 +685,9 @@ pub fn validate(kind: TextKind, v: &str) -> std::result::Result<Option<String>, 
     let v = v.trim();
     match kind {
         TextKind::Port => match v.parse::<u32>() {
-            Ok(p) if (1..=65535).contains(&p) => Ok((p < 1024).then(|| "below 1024 needs cap_net_bind_service".to_string())),
+            Ok(p) if (1..=65535).contains(&p) => {
+                Ok((p < 1024).then(|| "below 1024 needs cap_net_bind_service".to_string()))
+            }
             _ => Err(format!("\"{v}\" isn't a port (1 to 65535)")),
         },
         TextKind::Ip => match v.parse::<std::net::IpAddr>() {
@@ -488,10 +697,13 @@ pub fn validate(kind: TextKind, v: &str) -> std::result::Result<Option<String>, 
         },
         TextKind::HostPort => {
             let (host, port) = if let Some(rest) = v.strip_prefix('[') {
-                let (h, p) = rest.split_once("]:").ok_or_else(|| format!("\"{v}\" isn't host:port"))?;
+                let (h, p) = rest
+                    .split_once("]:")
+                    .ok_or_else(|| format!("\"{v}\" isn't host:port"))?;
                 (h, p)
             } else {
-                v.rsplit_once(':').ok_or_else(|| format!("\"{v}\" isn't host:port"))?
+                v.rsplit_once(':')
+                    .ok_or_else(|| format!("\"{v}\" isn't host:port"))?
             };
             if host.is_empty() || host.contains(char::is_whitespace) {
                 return Err(format!("\"{v}\" isn't host:port"));
@@ -499,7 +711,10 @@ pub fn validate(kind: TextKind, v: &str) -> std::result::Result<Option<String>, 
             validate(TextKind::Port, port).map(|_| None)
         }
         TextKind::List => {
-            if v.split(',').map(str::trim).any(|h| h.is_empty() || h.contains(char::is_whitespace)) {
+            if v.split(',')
+                .map(str::trim)
+                .any(|h| h.is_empty() || h.contains(char::is_whitespace))
+            {
                 Err("separate hosts with commas".into())
             } else {
                 Ok(None)
@@ -514,7 +729,9 @@ pub fn validate(kind: TextKind, v: &str) -> std::result::Result<Option<String>, 
                 Ok(None)
             }
         }
-        TextKind::Password => Ok(v.is_empty().then(|| "empty: any local program can control mihomo".to_string())),
+        TextKind::Password => Ok(v
+            .is_empty()
+            .then(|| "empty: any local program can control mihomo".to_string())),
     }
 }
 
@@ -524,7 +741,10 @@ pub fn text_literal(kind: TextKind, v: &str) -> String {
     match kind {
         TextKind::Port => v.to_string(),
         TextKind::List => {
-            let items: Vec<String> = v.split(',').map(|h| Value::from(h.trim()).to_string()).collect();
+            let items: Vec<String> = v
+                .split(',')
+                .map(|h| Value::from(h.trim()).to_string())
+                .collect();
             format!("[{}]", items.join(", "))
         }
         _ => Value::from(v).to_string(),
@@ -535,7 +755,11 @@ pub fn text_literal(kind: TextKind, v: &str) -> String {
 pub fn text_of(kind: TextKind, literal: &str) -> String {
     let v = lit(literal);
     match (kind, &v) {
-        (TextKind::List, Value::Array(a)) => a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "),
+        (TextKind::List, Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
         (_, Value::String(s)) => s.value().clone(),
         (_, other) => {
             let mut o = other.clone();
@@ -559,7 +783,10 @@ mod tests {
 
     #[test]
     fn keeps_comments_and_style() {
-        let p = tmp("style", "# mine\ntheme = \"nord\"   # night\n\n[delay]\ntimeout = 3000\n");
+        let p = tmp(
+            "style",
+            "# mine\ntheme = \"nord\"   # night\n\n[delay]\ntimeout = 3000\n",
+        );
         let mut s = Settings::load(&p);
         assert_eq!(s.v.theme, "nord");
         assert_eq!(s.v.delay_timeout, 3000);
@@ -567,7 +794,10 @@ mod tests {
         s.set_str("theme", "daylight").unwrap();
         s.set_str("traffic.scale", "shared").unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
-        assert!(text.starts_with("# mine\ntheme = \"daylight\"   # night\n"), "{text}");
+        assert!(
+            text.starts_with("# mine\ntheme = \"daylight\"   # night\n"),
+            "{text}"
+        );
         assert!(text.contains("[delay]\ntimeout = 2000\n"), "{text}");
         assert!(text.contains("traffic.scale = \"shared\""), "{text}");
         assert!(s.v.traffic_shared);

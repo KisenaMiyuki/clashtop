@@ -16,11 +16,19 @@ pub struct Part {
 }
 
 pub fn p(text: impl Into<String>, fg: Rgb) -> Part {
-    Part { text: text.into(), fg, bold: false }
+    Part {
+        text: text.into(),
+        fg,
+        bold: false,
+    }
 }
 
 pub fn pb(text: impl Into<String>, fg: Rgb) -> Part {
-    Part { text: text.into(), fg, bold: true }
+    Part {
+        text: text.into(),
+        fg,
+        bold: true,
+    }
 }
 
 pub fn parts_width(parts: &[Part]) -> usize {
@@ -40,7 +48,13 @@ const SKIP: &str = "";
 impl<'a> Canvas<'a> {
     pub fn new(buf: &'a mut Buffer, pal: &'a Palette) -> Canvas<'a> {
         let area = buf.area;
-        Canvas { buf, pal, t: pal.t, w: area.width, h: area.height }
+        Canvas {
+            buf,
+            pal,
+            t: pal.t,
+            w: area.width,
+            h: area.height,
+        }
     }
 
     fn col(&self, c: Rgb) -> Color {
@@ -54,7 +68,16 @@ impl<'a> Canvas<'a> {
     #[allow(clippy::too_many_arguments)]
     /// Puts one cell. A wide character also claims the cell to its right;
     /// overwriting half of a wide character blanks the other half.
-    pub fn put(&mut self, x: i32, y: i32, ch: char, cw: usize, fg: Option<Rgb>, bg: Option<Rgb>, bold: bool) {
+    pub fn put(
+        &mut self,
+        x: i32,
+        y: i32,
+        ch: char,
+        cw: usize,
+        fg: Option<Rgb>,
+        bg: Option<Rgb>,
+        bold: bool,
+    ) {
         if !self.inside(x, y) {
             return;
         }
@@ -110,7 +133,15 @@ impl<'a> Canvas<'a> {
         self.tx_bg(x, y, s, fg, None, bold)
     }
 
-    pub fn tx_bg(&mut self, mut x: i32, y: i32, s: &str, fg: Rgb, bg: Option<Rgb>, bold: bool) -> i32 {
+    pub fn tx_bg(
+        &mut self,
+        mut x: i32,
+        y: i32,
+        s: &str,
+        fg: Rgb,
+        bg: Option<Rgb>,
+        bold: bool,
+    ) -> i32 {
         for g in text::glyphs(s) {
             if x >= self.w as i32 {
                 break;
@@ -290,13 +321,32 @@ impl<'a> Canvas<'a> {
     }
 
     /// A horizontal meter of `■` cells, colored along a gradient or solid.
-    pub fn meter(&mut self, x: i32, y: i32, w: usize, frac: f64, stops: Option<&[Rgb; 3]>, solid: Option<Rgb>) {
-        let n = if frac > 0.0 { ((frac.clamp(0.0, 1.0) * w as f64).round() as usize).max(1) } else { 0 };
+    pub fn meter(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: usize,
+        frac: f64,
+        stops: Option<&[Rgb; 3]>,
+        solid: Option<Rgb>,
+    ) {
+        let n = if frac > 0.0 {
+            ((frac.clamp(0.0, 1.0) * w as f64).round() as usize).max(1)
+        } else {
+            0
+        };
         for i in 0..w {
             let c = if i < n {
                 match (solid, stops) {
                     (Some(s), _) => s,
-                    (None, Some(st)) => crate::theme::grad(st, if w > 1 { i as f64 / (w - 1) as f64 } else { 0.0 }),
+                    (None, Some(st)) => crate::theme::grad(
+                        st,
+                        if w > 1 {
+                            i as f64 / (w - 1) as f64
+                        } else {
+                            0.0
+                        },
+                    ),
                     _ => self.t.fg,
                 }
             } else {
@@ -309,21 +359,45 @@ impl<'a> Canvas<'a> {
     /// A braille graph, two samples per cell, newest at the right. `invert`
     /// grows downward from the top edge.
     #[allow(clippy::too_many_arguments)]
-    pub fn graph(&mut self, x: i32, y: i32, w: usize, h: usize, data: &[f64], max: f64, stops: &[Rgb; 3], invert: bool) {
+    pub fn graph(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: usize,
+        h: usize,
+        data: &[f64],
+        max: f64,
+        stops: &[Rgb; 3],
+        invert: bool,
+    ) {
         const LB: [u32; 4] = [0x01, 0x02, 0x04, 0x40];
         const RB: [u32; 4] = [0x08, 0x10, 0x20, 0x80];
         let n = data.len() as i64;
         let dots = (h * 4) as f64;
-        let level = |v: f64| -> usize { if v > 0.0 && max > 0.0 { ((v / max * dots).round() as usize).max(1) } else { 0 } };
+        let level = |v: f64| -> usize {
+            if v > 0.0 && max > 0.0 {
+                ((v / max * dots).round() as usize).max(1)
+            } else {
+                0
+            }
+        };
         for cx in 0..w {
             let i1 = n - 2 * w as i64 + 2 * cx as i64;
             let v1 = if i1 >= 0 { data[i1 as usize] } else { 0.0 };
-            let v2 = if i1 + 1 >= 0 && i1 + 1 < n { data[(i1 + 1) as usize] } else { 0.0 };
+            let v2 = if i1 + 1 >= 0 && i1 + 1 < n {
+                data[(i1 + 1) as usize]
+            } else {
+                0.0
+            };
             let (h1, h2) = (level(v1), level(v2));
             for r in 0..h {
                 let mut bits = 0u32;
                 for j in 0..4 {
-                    let lvl = if invert { r * 4 + j } else { (h - 1 - r) * 4 + (3 - j) };
+                    let lvl = if invert {
+                        r * 4 + j
+                    } else {
+                        (h - 1 - r) * 4 + (3 - j)
+                    };
                     if lvl < h1 {
                         bits |= LB[j];
                     }
@@ -342,7 +416,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn symbol_at(&self, x: i32, y: i32) -> &str {
-        if self.inside(x, y) { self.buf[(x as u16, y as u16)].symbol() } else { "" }
+        if self.inside(x, y) {
+            self.buf[(x as u16, y as u16)].symbol()
+        } else {
+            ""
+        }
     }
 }
 
@@ -369,10 +447,28 @@ pub struct Col {
 
 impl Col {
     pub fn fixed(id: &'static str, title: impl Into<String>, w: usize, pri: u8) -> Col {
-        Col { id, title: title.into(), w, flex: 0, min: 0, pri, right: false, x: 0 }
+        Col {
+            id,
+            title: title.into(),
+            w,
+            flex: 0,
+            min: 0,
+            pri,
+            right: false,
+            x: 0,
+        }
     }
     pub fn flex(id: &'static str, title: impl Into<String>, flex: usize, min: usize) -> Col {
-        Col { id, title: title.into(), w: 0, flex, min, pri: 0, right: false, x: 0 }
+        Col {
+            id,
+            title: title.into(),
+            w: 0,
+            flex,
+            min,
+            pri: 0,
+            right: false,
+            x: 0,
+        }
     }
     pub fn right(mut self) -> Col {
         self.right = true;
@@ -382,9 +478,19 @@ impl Col {
 
 pub fn layout_cols(cols: Vec<Col>, w: usize) -> Vec<Col> {
     let mut use_: Vec<Col> = cols;
-    let need = |u: &[Col]| u.iter().map(|c| if c.flex > 0 { c.min } else { c.w }).sum::<usize>() + u.len().saturating_sub(1);
+    let need = |u: &[Col]| {
+        u.iter()
+            .map(|c| if c.flex > 0 { c.min } else { c.w })
+            .sum::<usize>()
+            + u.len().saturating_sub(1)
+    };
     while need(&use_) > w {
-        let cand = use_.iter().enumerate().filter(|(_, c)| c.flex == 0 && c.pri > 0).max_by_key(|(_, c)| c.pri).map(|(i, _)| i);
+        let cand = use_
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.flex == 0 && c.pri > 0)
+            .max_by_key(|(_, c)| c.pri)
+            .map(|(i, _)| i);
         match cand {
             Some(i) => {
                 use_.remove(i);
@@ -392,7 +498,11 @@ pub fn layout_cols(cols: Vec<Col>, w: usize) -> Vec<Col> {
             None => break,
         }
     }
-    let fixed: usize = use_.iter().map(|c| if c.flex > 0 { 0 } else { c.w }).sum::<usize>() + use_.len().saturating_sub(1);
+    let fixed: usize = use_
+        .iter()
+        .map(|c| if c.flex > 0 { 0 } else { c.w })
+        .sum::<usize>()
+        + use_.len().saturating_sub(1);
     let tf: usize = use_.iter().map(|c| c.flex).sum();
     let rem = w.saturating_sub(fixed);
     let mut left = rem;
@@ -400,7 +510,11 @@ pub fn layout_cols(cols: Vec<Col>, w: usize) -> Vec<Col> {
     let mut k = 0;
     for c in use_.iter_mut().filter(|c| c.flex > 0) {
         k += 1;
-        c.w = if k == nflex { left } else { rem * c.flex / tf.max(1) };
+        c.w = if k == nflex {
+            left
+        } else {
+            rem * c.flex / tf.max(1)
+        };
         left -= c.w;
     }
     let mut cx = 0;
@@ -422,16 +536,21 @@ pub fn scroll_to(sel: usize, vis: usize, len: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::layout::Rect;
     use crate::theme::{DEFAULT, Palette};
+    use ratatui::layout::Rect;
 
     fn row(buf: &Buffer, y: u16) -> String {
-        (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect()
+        (0..buf.area.width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
     }
 
     #[test]
     fn wide_text_keeps_borders() {
-        let pal = Palette { t: &DEFAULT, truecolor: true };
+        let pal = Palette {
+            t: &DEFAULT,
+            truecolor: true,
+        };
         let mut buf = Buffer::empty(Rect::new(0, 0, 20, 3));
         let mut c = Canvas::new(&mut buf, &pal);
         c.frame(0, 0, 20, 3, DEFAULT.fg);
@@ -444,7 +563,10 @@ mod tests {
 
     #[test]
     fn box_over_wide_text_keeps_its_border() {
-        let pal = Palette { t: &DEFAULT, truecolor: true };
+        let pal = Palette {
+            t: &DEFAULT,
+            truecolor: true,
+        };
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 3));
         let mut c = Canvas::new(&mut buf, &pal);
         c.tx(0, 1, "バックグラウンド", DEFAULT.fg, false);
@@ -458,7 +580,11 @@ mod tests {
     #[test]
     fn columns_drop_by_priority() {
         let cols = layout_cols(
-            vec![Col::flex("host", "host", 1, 10), Col::fixed("a", "a", 8, 2), Col::fixed("b", "b", 8, 1)],
+            vec![
+                Col::flex("host", "host", 1, 10),
+                Col::fixed("a", "a", 8, 2),
+                Col::fixed("b", "b", 8, 1),
+            ],
             25,
         );
         let ids: Vec<_> = cols.iter().map(|c| c.id).collect();

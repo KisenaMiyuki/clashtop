@@ -94,12 +94,22 @@ fn yes() -> bool {
 /// Reads `rules/<profile>.yaml`: the enabled rules, in order.
 pub fn custom_rules(paths: &Paths, profile: &str) -> Result<Vec<String>> {
     let p = paths.custom_rules(profile);
-    let Ok(text) = std::fs::read_to_string(&p) else { return Ok(vec![]) };
-    if text.lines().all(|l| l.trim().is_empty() || l.trim_start().starts_with('#')) {
+    let Ok(text) = std::fs::read_to_string(&p) else {
+        return Ok(vec![]);
+    };
+    if text
+        .lines()
+        .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
+    {
         return Ok(vec![]);
     }
-    let rules: Vec<CustomRule> = serde_yaml::from_str(&text).with_context(|| format!("reading {}", p.display()))?;
-    Ok(rules.into_iter().filter(|r| r.enabled).map(|r| r.rule.trim().to_string()).collect())
+    let rules: Vec<CustomRule> =
+        serde_yaml::from_str(&text).with_context(|| format!("reading {}", p.display()))?;
+    Ok(rules
+        .into_iter()
+        .filter(|r| r.enabled)
+        .map(|r| r.rule.trim().to_string())
+        .collect())
 }
 
 fn minimal() -> Value {
@@ -116,7 +126,8 @@ pub fn generate(paths: &Paths, v: &Values, profile: Option<&str>) -> Result<Repo
     let mut cfg = match profile {
         Some(name) => {
             let p = paths.subscription(name);
-            let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+            let text =
+                std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
             serde_yaml::from_str(&text).with_context(|| format!("parsing {}", p.display()))?
         }
         None => minimal(),
@@ -128,20 +139,27 @@ pub fn generate(paths: &Paths, v: &Values, profile: Option<&str>) -> Result<Repo
     if let Some(name) = profile {
         let op = paths.overrides(name);
         if let Ok(text) = std::fs::read_to_string(&op) {
-            let mut over: Value = serde_yaml::from_str(&text).with_context(|| format!("parsing {}", op.display()))?;
+            let mut over: Value =
+                serde_yaml::from_str(&text).with_context(|| format!("parsing {}", op.display()))?;
             if let Value::Mapping(m) = &mut over {
                 for k in OWNED {
                     if m.remove(key(k)).is_some() {
-                        report.warnings.push(format!("{k}: set in settings.toml, ignored here"));
+                        report
+                            .warnings
+                            .push(format!("{k}: set in settings.toml, ignored here"));
                     }
                 }
                 if let Some(Value::Mapping(tun)) = m.get_mut(key("tun")) {
                     if tun.remove(key("enable")).is_some() {
-                        report.warnings.push("tun.enable: switched with T, ignored here".into());
+                        report
+                            .warnings
+                            .push("tun.enable: switched with T, ignored here".into());
                     }
                 }
                 if m.remove(key("prepend-rules")).is_some() {
-                    report.warnings.push("prepend-rules: custom rules live in the rules file".into());
+                    report
+                        .warnings
+                        .push("prepend-rules: custom rules live in the rules file".into());
                 }
                 merge(&mut cfg, over);
             }
@@ -169,25 +187,37 @@ pub fn generate(paths: &Paths, v: &Values, profile: Option<&str>) -> Result<Repo
         // with allow-lan off mihomo already listens on loopback only
         m.insert(key("bind-address"), Value::from(v.bind.clone()));
     }
-    m.insert(key("external-controller"), Value::from(v.controller.clone()));
+    m.insert(
+        key("external-controller"),
+        Value::from(v.controller.clone()),
+    );
     m.insert(key("secret"), Value::from(v.secret.clone()));
     m.insert(key("mode"), Value::from(v.mode.clone()));
     if !m.contains_key(key("log-level")) {
         m.insert(key("log-level"), Value::from("info"));
     }
-    let tun = m.entry(key("tun")).or_insert_with(|| Value::Mapping(Mapping::new()));
+    let tun = m
+        .entry(key("tun"))
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
     if !tun.is_mapping() {
         *tun = Value::Mapping(Mapping::new());
     }
     if let Value::Mapping(t) = tun {
         t.insert(key("enable"), Value::from(v.tun));
-        for (k, d) in [("stack", Value::from("mixed")), ("auto-route", Value::from(true)), ("auto-detect-interface", Value::from(true))] {
+        for (k, d) in [
+            ("stack", Value::from("mixed")),
+            ("auto-route", Value::from(true)),
+            ("auto-detect-interface", Value::from(true)),
+        ] {
             if !t.contains_key(key(k)) {
                 t.insert(key(k), d);
             }
         }
         if !t.contains_key(key("dns-hijack")) {
-            t.insert(key("dns-hijack"), Value::Sequence(vec![Value::from("any:53")]));
+            t.insert(
+                key("dns-hijack"),
+                Value::Sequence(vec![Value::from("any:53")]),
+            );
         }
     }
 
@@ -218,7 +248,9 @@ pub fn write_proxy_env(paths: &Paths, v: &Values) -> Result<()> {
 /// Whether this shell already has the proxy from proxy.env.
 pub fn env_exported(v: &Values) -> bool {
     let want = format!(":{}", v.port);
-    std::env::var("http_proxy").or_else(|_| std::env::var("HTTP_PROXY")).is_ok_and(|p| p.trim_end_matches('/').ends_with(&want))
+    std::env::var("http_proxy")
+        .or_else(|_| std::env::var("HTTP_PROXY"))
+        .is_ok_and(|p| p.trim_end_matches('/').ends_with(&want))
 }
 
 #[cfg(test)]
@@ -228,7 +260,11 @@ mod tests {
     #[test]
     fn layers() {
         let root = std::env::temp_dir().join(format!("clashtop-gen-{}", std::process::id()));
-        let paths = Paths { config: root.join("c"), data: root.join("d"), state: root.join("s") };
+        let paths = Paths {
+            config: root.join("c"),
+            data: root.join("d"),
+            state: root.join("s"),
+        };
         std::fs::create_dir_all(paths.data.join("profiles")).unwrap();
         std::fs::create_dir_all(paths.config.join("overrides")).unwrap();
         std::fs::create_dir_all(paths.config.join("rules")).unwrap();
@@ -237,14 +273,23 @@ mod tests {
             "port: 7890\nsocks-port: 7891\nmode: global\ndns: {enable: true, ipv6: false}\nproxies: [{name: a, type: ss}]\nrules:\n  - MATCH,DIRECT\n",
         )
         .unwrap();
-        std::fs::write(paths.overrides("p"), "mixed-port: 1\ntun: {enable: true, stack: gvisor}\ndns: {ipv6: true}\n").unwrap();
-        std::fs::write(paths.custom_rules("p"), "- rule: DOMAIN,x.com,DIRECT\n- rule: DOMAIN,y.com,DIRECT\n  enabled: false\n").unwrap();
+        std::fs::write(
+            paths.overrides("p"),
+            "mixed-port: 1\ntun: {enable: true, stack: gvisor}\ndns: {ipv6: true}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            paths.custom_rules("p"),
+            "- rule: DOMAIN,x.com,DIRECT\n- rule: DOMAIN,y.com,DIRECT\n  enabled: false\n",
+        )
+        .unwrap();
         let mut v = Values::defaults();
         v.tun = false;
         let r = generate(&paths, &v, Some("p")).unwrap();
         assert_eq!(r.warnings.len(), 2);
         assert_eq!(r.custom_rules, 1);
-        let out: Value = serde_yaml::from_str(&std::fs::read_to_string(paths.run_config()).unwrap()).unwrap();
+        let out: Value =
+            serde_yaml::from_str(&std::fs::read_to_string(paths.run_config()).unwrap()).unwrap();
         assert_eq!(out["mixed-port"], Value::from(7890));
         assert!(out.get("port").is_none());
         assert_eq!(out["mode"], Value::from("rule"));

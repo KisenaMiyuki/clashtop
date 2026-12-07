@@ -23,7 +23,11 @@ pub fn parse_table(text: &str) -> Vec<Listener> {
         if f.len() < 10 || f[3] != "0A" {
             continue;
         }
-        let Some(port) = f[1].rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok()) else {
+        let Some(port) = f[1]
+            .rsplit(':')
+            .next()
+            .and_then(|p| u16::from_str_radix(p, 16).ok())
+        else {
             continue;
         };
         let Ok(inode) = f[9].parse::<u64>() else {
@@ -38,7 +42,11 @@ pub fn parse_table(text: &str) -> Vec<Listener> {
 
 /// Every listening TCP socket on this machine (in this network namespace).
 pub fn listeners() -> Vec<Listener> {
-    ["/proc/net/tcp", "/proc/net/tcp6"].iter().filter_map(|p| std::fs::read_to_string(p).ok()).flat_map(|t| parse_table(&t)).collect()
+    ["/proc/net/tcp", "/proc/net/tcp6"]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .flat_map(|t| parse_table(&t))
+        .collect()
 }
 
 /// The socket inodes a process holds open. Empty when its file descriptors
@@ -59,7 +67,11 @@ pub fn socket_inodes(pid: u32) -> HashSet<u64> {
 /// The ports a process listens on, sorted.
 pub fn ports_of(pid: u32, all: &[Listener]) -> Vec<u16> {
     let mine = socket_inodes(pid);
-    let mut ports: Vec<u16> = all.iter().filter(|l| mine.contains(&l.inode)).map(|l| l.port).collect();
+    let mut ports: Vec<u16> = all
+        .iter()
+        .filter(|l| mine.contains(&l.inode))
+        .map(|l| l.port)
+        .collect();
     ports.sort_unstable();
     ports.dedup();
     ports
@@ -81,7 +93,11 @@ pub enum PortOwner {
 /// Whether `pid` owns the listening socket on `port`.
 pub fn owner(port: u16, pid: Option<u32>) -> PortOwner {
     if !std::path::Path::new("/proc/net/tcp").exists() {
-        return if pid.is_some() { PortOwner::Unknown } else { PortOwner::Free };
+        return if pid.is_some() {
+            PortOwner::Unknown
+        } else {
+            PortOwner::Free
+        };
     }
     let all = listeners();
     let on_port: Vec<&Listener> = all.iter().filter(|l| l.port == port).collect();
@@ -108,7 +124,19 @@ mod tests {
    1: 0100007F:1ED2 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 41002 1 0000000000000000 100 0 0 10 0
    2: 0100007F:1ED2 0100007F:C350 01 00000000:00000000 00:00000000 00000000     0        0 41003 1 0000000000000000 100 0 0 10 0
 ";
-        assert_eq!(parse_table(t), vec![Listener { port: 9090, inode: 41001 }, Listener { port: 7890, inode: 41002 }]);
+        assert_eq!(
+            parse_table(t),
+            vec![
+                Listener {
+                    port: 9090,
+                    inode: 41001
+                },
+                Listener {
+                    port: 7890,
+                    inode: 41002
+                }
+            ]
+        );
     }
 
     #[test]
@@ -116,6 +144,12 @@ mod tests {
         let t = "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 00000000000000000000000000000000:1ED2 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 52001 1 0000000000000000 100 0 0 10 0
 ";
-        assert_eq!(parse_table(t), vec![Listener { port: 7890, inode: 52001 }]);
+        assert_eq!(
+            parse_table(t),
+            vec![Listener {
+                port: 7890,
+                inode: 52001
+            }]
+        );
     }
 }

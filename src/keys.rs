@@ -78,7 +78,9 @@ fn filter_of(app: &mut App, s: Screen) -> Option<&mut String> {
 }
 
 fn input_key(app: &mut App, k: KeyEvent) {
-    let Some(inp) = app.input.as_mut() else { return };
+    let Some(inp) = app.input.as_mut() else {
+        return;
+    };
     match k.code {
         KeyCode::Esc => {
             if let InputFor::Filter(s) = inp.for_ {
@@ -101,7 +103,11 @@ fn input_key(app: &mut App, k: KeyEvent) {
         _ => {}
     }
     // filters apply as you type
-    if let Some(Input { for_: InputFor::Filter(s), text }) = app.input.clone() {
+    if let Some(Input {
+        for_: InputFor::Filter(s),
+        text,
+    }) = app.input.clone()
+    {
         if let Some(f) = filter_of(app, s) {
             *f = text;
         }
@@ -135,7 +141,10 @@ fn popup_key(app: &mut App, p: Popup, k: KeyEvent) {
             _ => {}
         },
         Popup::Help => {
-            if matches!(k.code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::Enter) {
+            if matches!(
+                k.code,
+                KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::Enter
+            ) {
                 app.popup = None;
             }
         }
@@ -153,18 +162,43 @@ fn screen_key(app: &mut App, k: KeyEvent) {
     match app.screen {
         Screen::Dash => match k.code {
             KeyCode::Char('S') => {
-                let lit = if app.settings.v.traffic_shared { "\"separate\"" } else { "\"shared\"" };
+                let lit = if app.settings.v.traffic_shared {
+                    "\"separate\""
+                } else {
+                    "\"shared\""
+                };
                 app.save_setting("traffic.scale", lit);
             }
             KeyCode::Char('-') | KeyCode::Char('+') | KeyCode::Char('=') => {
                 let plus = k.code != KeyCode::Char('-');
                 let cur = app.settings.v.refresh_ms;
-                let next = if plus { cur + 500 } else { cur.saturating_sub(500) };
-                if !(1000..=3000).contains(&next) {
-                    let id = if plus { "setting-at-highest" } else { "setting-at-lowest" };
-                    app.toast(tf(id, &[("setting", (&t("refresh-rate")).into()), ("value", (&app.refresh_label()).into())]), true);
+                let next = if plus {
+                    cur + 500
                 } else {
-                    let label = if next % 1000 == 0 { format!("\"{}s\"", next / 1000) } else { format!("\"{:.1}s\"", next as f64 / 1000.0) };
+                    cur.saturating_sub(500)
+                };
+                if !(1000..=3000).contains(&next) {
+                    let id = if plus {
+                        "setting-at-highest"
+                    } else {
+                        "setting-at-lowest"
+                    };
+                    app.toast(
+                        tf(
+                            id,
+                            &[
+                                ("setting", (&t("refresh-rate")).into()),
+                                ("value", (&app.refresh_label()).into()),
+                            ],
+                        ),
+                        true,
+                    );
+                } else {
+                    let label = if next % 1000 == 0 {
+                        format!("\"{}s\"", next / 1000)
+                    } else {
+                        format!("\"{:.1}s\"", next as f64 / 1000.0)
+                    };
                     app.save_setting("refresh", &label);
                 }
             }
@@ -173,7 +207,11 @@ fn screen_key(app: &mut App, k: KeyEvent) {
         },
         Screen::Proxies => {
             let gl = app.groups.len();
-            let nl = app.groups.get(app.px.g).map(|g| app.group_items(g).len()).unwrap_or(0);
+            let nl = app
+                .groups
+                .get(app.px.g)
+                .map(|g| app.group_items(g).len())
+                .unwrap_or(0);
             let move_by = |app: &mut App, d: i64| {
                 if app.px.nodes_focus {
                     app.px.n = step(app.px.n, nl, d);
@@ -203,7 +241,12 @@ fn screen_key(app: &mut App, k: KeyEvent) {
                     }
                 }
                 KeyCode::Char('t') => act::test_group(app),
-                KeyCode::Char('/') => app.input = Some(Input { for_: InputFor::Filter(Screen::Proxies), text: app.px.filter.clone() }),
+                KeyCode::Char('/') => {
+                    app.input = Some(Input {
+                        for_: InputFor::Filter(Screen::Proxies),
+                        text: app.px.filter.clone(),
+                    })
+                }
                 KeyCode::Esc => app.px.filter.clear(),
                 _ => {}
             }
@@ -213,7 +256,12 @@ fn screen_key(app: &mut App, k: KeyEvent) {
             match k.code {
                 c if up(&c) => app.pf.sel = step(app.pf.sel, n, -1),
                 c if down(&c) => app.pf.sel = step(app.pf.sel, n, 1),
-                KeyCode::Char('a') => app.input = Some(Input { for_: InputFor::AddProfile, text: String::new() }),
+                KeyCode::Char('a') => {
+                    app.input = Some(Input {
+                        for_: InputFor::AddProfile,
+                        text: String::new(),
+                    })
+                }
                 KeyCode::Char('u') => act::update_profile(app, app.pf.sel),
                 KeyCode::Char('U') => act::update_all_profiles(app),
                 KeyCode::Enter => act::use_profile(app),
@@ -234,9 +282,18 @@ fn screen_key(app: &mut App, k: KeyEvent) {
                 KeyCode::Char('d') | KeyCode::Delete => act::close_selected(app),
                 KeyCode::Char('D') => act::close_all(app, false),
                 KeyCode::Char(' ') => app.cn.paused = !app.cn.paused,
-                KeyCode::Left | KeyCode::Char('h') => app.cn.sort = (app.cn.sort + SORTS.len() - 1) % SORTS.len(),
-                KeyCode::Right | KeyCode::Char('l') => app.cn.sort = (app.cn.sort + 1) % SORTS.len(),
-                KeyCode::Char('/') => app.input = Some(Input { for_: InputFor::Filter(Screen::Conns), text: app.cn.filter.clone() }),
+                KeyCode::Left | KeyCode::Char('h') => {
+                    app.cn.sort = (app.cn.sort + SORTS.len() - 1) % SORTS.len()
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    app.cn.sort = (app.cn.sort + 1) % SORTS.len()
+                }
+                KeyCode::Char('/') => {
+                    app.input = Some(Input {
+                        for_: InputFor::Filter(Screen::Conns),
+                        text: app.cn.filter.clone(),
+                    })
+                }
                 KeyCode::Esc => app.cn.filter.clear(),
                 _ => {}
             }
@@ -244,7 +301,8 @@ fn screen_key(app: &mut App, k: KeyEvent) {
         Screen::Logs => {
             let n = app.log_list().len();
             let scroll = |app: &mut App, d: i64| {
-                app.lg.scroll = (app.lg.scroll as i64 + d).clamp(0, n.saturating_sub(1) as i64) as usize;
+                app.lg.scroll =
+                    (app.lg.scroll as i64 + d).clamp(0, n.saturating_sub(1) as i64) as usize;
             };
             match k.code {
                 c if up(&c) => scroll(app, 1),
@@ -267,7 +325,12 @@ fn screen_key(app: &mut App, k: KeyEvent) {
                     app.lg.scroll = 0;
                     app.lg.paused = false;
                 }
-                KeyCode::Char('/') => app.input = Some(Input { for_: InputFor::Filter(Screen::Logs), text: app.lg.filter.clone() }),
+                KeyCode::Char('/') => {
+                    app.input = Some(Input {
+                        for_: InputFor::Filter(Screen::Logs),
+                        text: app.lg.filter.clone(),
+                    })
+                }
                 KeyCode::Esc => app.lg.filter.clear(),
                 _ => {}
             }
@@ -296,7 +359,12 @@ fn screen_key(app: &mut App, k: KeyEvent) {
                 KeyCode::Char('e') => act::edit_rules(app),
                 KeyCode::Char('u') => act::update_rule_providers(app, false),
                 KeyCode::Char('U') => act::update_rule_providers(app, true),
-                KeyCode::Char('/') => app.input = Some(Input { for_: InputFor::Filter(Screen::Rules), text: app.rl.filter.clone() }),
+                KeyCode::Char('/') => {
+                    app.input = Some(Input {
+                        for_: InputFor::Filter(Screen::Rules),
+                        text: app.rl.filter.clone(),
+                    })
+                }
                 KeyCode::Esc => app.rl.filter.clear(),
                 _ => {}
             }
@@ -307,7 +375,11 @@ fn screen_key(app: &mut App, k: KeyEvent) {
 // ───────────── settings window ─────────────
 
 fn cat_items(cat: usize) -> Vec<usize> {
-    DEFS.iter().enumerate().filter(|(_, d)| d.cat == cat).map(|(i, _)| i).collect()
+    DEFS.iter()
+        .enumerate()
+        .filter(|(_, d)| d.cat == cat)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// The index of the current value among a choice's presets.
@@ -318,7 +390,11 @@ pub fn choice_index(app: &App, key: &str, vals: &[(&str, &str)]) -> Option<usize
         v.decor_mut().clear();
         v.to_string()
     };
-    vals.iter().position(|(lit, _)| lit.parse::<toml_edit::Value>().map(|v| norm(&v) == norm(&cur)).unwrap_or(false))
+    vals.iter().position(|(lit, _)| {
+        lit.parse::<toml_edit::Value>()
+            .map(|v| norm(&v) == norm(&cur))
+            .unwrap_or(false)
+    })
 }
 
 fn settings_key(app: &mut App, k: KeyEvent) {
@@ -333,12 +409,20 @@ fn settings_key(app: &mut App, k: KeyEvent) {
             let items = cat_items(d.cat);
             let pos = items.iter().position(|i| *i == app.st.i).unwrap_or(0);
             let n = items.len();
-            let next = if up(&c) { (pos + n - 1) % n } else { (pos + 1) % n };
+            let next = if up(&c) {
+                (pos + n - 1) % n
+            } else {
+                (pos + 1) % n
+            };
             app.st.i = items[next];
         }
         KeyCode::Tab | KeyCode::BackTab => {
             let n = CATEGORIES.len();
-            let cat = if k.code == KeyCode::Tab { (d.cat + 1) % n } else { (d.cat + n - 1) % n };
+            let cat = if k.code == KeyCode::Tab {
+                (d.cat + 1) % n
+            } else {
+                (d.cat + n - 1) % n
+            };
             app.st.i = cat_items(cat)[0];
         }
         KeyCode::Char(c @ '1'..='5') => app.st.i = cat_items(c as usize - '1' as usize)[0],
@@ -360,10 +444,7 @@ fn settings_key(app: &mut App, k: KeyEvent) {
         },
         KeyCode::Char('r') => match d.kind {
             DefKind::Action => app.toast(t("enter-runs-this"), true),
-            _ => {
-                if app.save_setting(d.key, settings::default_literal(d.key)) {
-                }
-            }
+            _ => if app.save_setting(d.key, settings::default_literal(d.key)) {},
         },
         KeyCode::Char('e') => {
             app.popup = None;
@@ -383,8 +464,21 @@ fn cycle(app: &mut App, d: &settings::Def, vals: &[(&str, &str)], dir: i64) {
             if d.key == "refresh" {
                 // the refresh rate stops at the ends instead of wrapping
                 if !(0..n).contains(&j) {
-                    let id = if dir > 0 { "setting-at-highest" } else { "setting-at-lowest" };
-                    app.toast(tf(id, &[("setting", (&t(d.name)).into()), ("value", (&crate::i18n::label(vals[i].1)).into())]), true);
+                    let id = if dir > 0 {
+                        "setting-at-highest"
+                    } else {
+                        "setting-at-lowest"
+                    };
+                    app.toast(
+                        tf(
+                            id,
+                            &[
+                                ("setting", (&t(d.name)).into()),
+                                ("value", (&crate::i18n::label(vals[i].1)).into()),
+                            ],
+                        ),
+                        true,
+                    );
                     return;
                 }
                 j
@@ -401,7 +495,9 @@ fn edit_key(app: &mut App, d: &settings::Def, k: KeyEvent) {
         app.st.edit = None;
         return;
     };
-    let Some(e) = app.st.edit.as_mut() else { return };
+    let Some(e) = app.st.edit.as_mut() else {
+        return;
+    };
     let len = e.text.chars().count();
     let byte = |s: &str, ci: usize| s.char_indices().nth(ci).map(|(b, _)| b).unwrap_or(s.len());
     match k.code {
@@ -451,7 +547,11 @@ pub fn on_paste(app: &mut App, s: &str) {
     }
     if let Some(inp) = app.input.as_mut() {
         inp.text.push_str(clean);
-        if let Input { for_: InputFor::Filter(scr), text } = inp.clone() {
+        if let Input {
+            for_: InputFor::Filter(scr),
+            text,
+        } = inp.clone()
+        {
             if let Some(f) = filter_of(app, scr) {
                 *f = text;
             }
@@ -459,7 +559,12 @@ pub fn on_paste(app: &mut App, s: &str) {
         return;
     }
     if let (Some(Popup::Settings), Some(e)) = (&app.popup, app.st.edit.as_mut()) {
-        let b = e.text.char_indices().nth(e.cur).map(|(b, _)| b).unwrap_or(e.text.len());
+        let b = e
+            .text
+            .char_indices()
+            .nth(e.cur)
+            .map(|(b, _)| b)
+            .unwrap_or(e.text.len());
         e.text.insert_str(b, clean);
         e.cur += clean.chars().count();
     }
@@ -478,7 +583,11 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
         Screen::Proxies => {
             let gl = app.groups.len();
             if app.px.nodes_focus {
-                let nl = app.groups.get(app.px.g).map(|g| app.group_items(g).len()).unwrap_or(0);
+                let nl = app
+                    .groups
+                    .get(app.px.g)
+                    .map(|g| app.group_items(g).len())
+                    .unwrap_or(0);
                 app.px.n = step(app.px.n, nl, d);
             } else {
                 app.px.g = step(app.px.g, gl, d);

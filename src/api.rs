@@ -135,7 +135,11 @@ impl Connection {
     }
 
     pub fn rule_text(&self) -> String {
-        if self.rule_payload.is_empty() { self.rule.clone() } else { format!("{},{}", self.rule, self.rule_payload) }
+        if self.rule_payload.is_empty() {
+            self.rule.clone()
+        } else {
+            format!("{},{}", self.rule, self.rule_payload)
+        }
     }
 }
 
@@ -242,12 +246,20 @@ pub fn seg(s: &str) -> String {
 }
 
 fn query(pairs: &[(&str, &str)]) -> String {
-    pairs.iter().map(|(k, v)| format!("{k}={}", seg(v))).collect::<Vec<_>>().join("&")
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={}", seg(v)))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 impl Api {
     pub fn new(controller: &str, secret: &str) -> Api {
-        let base = if controller.starts_with("http") { controller.to_string() } else { format!("http://{controller}") };
+        let base = if controller.starts_with("http") {
+            controller.to_string()
+        } else {
+            format!("http://{controller}")
+        };
         // the controller is local: never send it through http_proxy
         let http = reqwest::Client::builder()
             .no_proxy()
@@ -260,7 +272,12 @@ impl Api {
             .connect_timeout(Duration::from_secs(2))
             .build()
             .expect("http client");
-        Api { http, stream_http, base: base.trim_end_matches('/').to_string(), secret: secret.to_string() }
+        Api {
+            http,
+            stream_http,
+            base: base.trim_end_matches('/').to_string(),
+            secret: secret.to_string(),
+        }
     }
 
     pub fn base(&self) -> &str {
@@ -269,7 +286,11 @@ impl Api {
 
     fn req(&self, client: &reqwest::Client, m: Method, path: &str) -> RequestBuilder {
         let r = client.request(m, format!("{}{}", self.base, path));
-        if self.secret.is_empty() { r } else { r.bearer_auth(&self.secret) }
+        if self.secret.is_empty() {
+            r
+        } else {
+            r.bearer_auth(&self.secret)
+        }
     }
 
     async fn send(&self, rb: RequestBuilder) -> Result<reqwest::Response> {
@@ -281,7 +302,11 @@ impl Api {
         let body = resp.text().await.unwrap_or_default();
         let msg = serde_json::from_str::<Value>(&body)
             .ok()
-            .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string))
+            .and_then(|v| {
+                v.get("message")
+                    .and_then(|m| m.as_str())
+                    .map(str::to_string)
+            })
             .unwrap_or(body);
         if status.as_u16() == 401 {
             bail!("unauthorized: the controller secret doesn't match");
@@ -290,8 +315,15 @@ impl Api {
     }
 
     async fn get<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<T> {
-        let r = self.send(self.req(&self.http, Method::GET, path).timeout(Duration::from_secs(5))).await?;
-        r.json::<T>().await.with_context(|| format!("decoding GET {path}"))
+        let r = self
+            .send(
+                self.req(&self.http, Method::GET, path)
+                    .timeout(Duration::from_secs(5)),
+            )
+            .await?;
+        r.json::<T>()
+            .await
+            .with_context(|| format!("decoding GET {path}"))
     }
 
     pub async fn version(&self) -> Result<Version> {
@@ -304,14 +336,19 @@ impl Api {
 
     /// `PATCH /configs`: live change, lost when mihomo restarts.
     pub async fn patch_configs(&self, body: Value) -> Result<()> {
-        self.send(self.req(&self.http, Method::PATCH, "/configs").json(&body)).await.map(|_| ())
+        self.send(self.req(&self.http, Method::PATCH, "/configs").json(&body))
+            .await
+            .map(|_| ())
     }
 
     /// `PUT /configs?force=true`: reload from a file under mihomo's home directory.
     pub async fn reload(&self, path: &str) -> Result<()> {
-        self.send(self.req(&self.http, Method::PUT, "/configs?force=true").json(&json!({ "path": path, "payload": "" })))
-            .await
-            .map(|_| ())
+        self.send(
+            self.req(&self.http, Method::PUT, "/configs?force=true")
+                .json(&json!({ "path": path, "payload": "" })),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn proxies(&self) -> Result<HashMap<String, Proxy>> {
@@ -323,16 +360,31 @@ impl Api {
     }
 
     pub async fn select(&self, group: &str, name: &str) -> Result<()> {
-        self.send(self.req(&self.http, Method::PUT, &format!("/proxies/{}", seg(group))).json(&json!({ "name": name })))
-            .await
-            .map(|_| ())
+        self.send(
+            self.req(&self.http, Method::PUT, &format!("/proxies/{}", seg(group)))
+                .json(&json!({ "name": name })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Tests every member of a group at once; returns the delays that came back.
-    pub async fn group_delay(&self, group: &str, url: &str, timeout: u64) -> Result<HashMap<String, u32>> {
-        let path = format!("/group/{}/delay?{}", seg(group), query(&[("url", url), ("timeout", &timeout.to_string())]));
+    pub async fn group_delay(
+        &self,
+        group: &str,
+        url: &str,
+        timeout: u64,
+    ) -> Result<HashMap<String, u32>> {
+        let path = format!(
+            "/group/{}/delay?{}",
+            seg(group),
+            query(&[("url", url), ("timeout", &timeout.to_string())])
+        );
         let r = self
-            .send(self.req(&self.http, Method::GET, &path).timeout(Duration::from_millis(timeout + 5000)))
+            .send(
+                self.req(&self.http, Method::GET, &path)
+                    .timeout(Duration::from_millis(timeout + 5000)),
+            )
             .await?;
         Ok(r.json().await?)
     }
@@ -342,11 +394,19 @@ impl Api {
     }
 
     pub async fn close_connection(&self, id: &str) -> Result<()> {
-        self.send(self.req(&self.http, Method::DELETE, &format!("/connections/{}", seg(id)))).await.map(|_| ())
+        self.send(self.req(
+            &self.http,
+            Method::DELETE,
+            &format!("/connections/{}", seg(id)),
+        ))
+        .await
+        .map(|_| ())
     }
 
     pub async fn close_all(&self) -> Result<()> {
-        self.send(self.req(&self.http, Method::DELETE, "/connections")).await.map(|_| ())
+        self.send(self.req(&self.http, Method::DELETE, "/connections"))
+            .await
+            .map(|_| ())
     }
 
     pub async fn rules(&self) -> Result<Vec<Rule>> {
@@ -362,7 +422,12 @@ impl Api {
         struct R {
             providers: HashMap<String, RuleProvider>,
         }
-        let mut v: Vec<_> = self.get::<R>("/providers/rules").await?.providers.into_values().collect();
+        let mut v: Vec<_> = self
+            .get::<R>("/providers/rules")
+            .await?
+            .providers
+            .into_values()
+            .collect();
         v.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(v)
     }
@@ -384,7 +449,13 @@ impl Api {
     }
 
     pub async fn update_rule_provider(&self, name: &str) -> Result<()> {
-        self.send(self.req(&self.http, Method::PUT, &format!("/providers/rules/{}", seg(name)))).await.map(|_| ())
+        self.send(self.req(
+            &self.http,
+            Method::PUT,
+            &format!("/providers/rules/{}", seg(name)),
+        ))
+        .await
+        .map(|_| ())
     }
 
     /// Streams newline-delimited JSON (`/traffic`, `/memory`, `/logs`) into a
@@ -394,7 +465,9 @@ impl Api {
         T: for<'de> Deserialize<'de>,
         F: FnMut(T) -> bool,
     {
-        let resp = self.send(self.req(&self.stream_http, Method::GET, path)).await?;
+        let resp = self
+            .send(self.req(&self.stream_http, Method::GET, path))
+            .await?;
         let mut body = resp.bytes_stream();
         let mut buf: Vec<u8> = Vec::new();
         while let Some(chunk) = body.next().await {
@@ -415,7 +488,8 @@ impl Api {
     }
 
     pub async fn stream_traffic(&self, tx: mpsc::UnboundedSender<Traffic>) -> Result<()> {
-        self.stream("/traffic", |t: Traffic| tx.send(t).is_ok()).await
+        self.stream("/traffic", |t: Traffic| tx.send(t).is_ok())
+            .await
     }
 
     pub async fn stream_memory(&self, tx: mpsc::UnboundedSender<Memory>) -> Result<()> {
@@ -423,7 +497,10 @@ impl Api {
     }
 
     pub async fn stream_logs(&self, level: &str, tx: mpsc::UnboundedSender<LogLine>) -> Result<()> {
-        self.stream(&format!("/logs?level={level}"), |l: LogLine| tx.send(l).is_ok()).await
+        self.stream(&format!("/logs?level={level}"), |l: LogLine| {
+            tx.send(l).is_ok()
+        })
+        .await
     }
 }
 
@@ -433,7 +510,10 @@ mod tests {
 
     #[test]
     fn encodes_names() {
-        assert_eq!(seg("🇭🇰 香港/01"), "%F0%9F%87%AD%F0%9F%87%B0%20%E9%A6%99%E6%B8%AF%2F01");
+        assert_eq!(
+            seg("🇭🇰 香港/01"),
+            "%F0%9F%87%AD%F0%9F%87%B0%20%E9%A6%99%E6%B8%AF%2F01"
+        );
         assert_eq!(seg("Proxy"), "Proxy");
     }
 

@@ -43,25 +43,41 @@ pub struct Binary {
 /// Where the core binary is: `core.path`, then the managed copy, then PATH.
 pub fn locate(paths: &Paths, core_path: Option<&Path>) -> Option<Binary> {
     if let Some(p) = core_path {
-        return p.exists().then(|| Binary { path: p.to_path_buf(), source: Source::External });
+        return p.exists().then(|| Binary {
+            path: p.to_path_buf(),
+            source: Source::External,
+        });
     }
     let managed = paths.managed_core();
     if managed.exists() {
-        return Some(Binary { path: managed, source: Source::Managed });
+        return Some(Binary {
+            path: managed,
+            source: Source::Managed,
+        });
     }
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|d| d.join("mihomo"))
         .find(|p| p.is_file())
-        .map(|path| Binary { path, source: Source::External })
+        .map(|path| Binary {
+            path,
+            source: Source::External,
+        })
 }
 
 /// `mihomo -v` → `v1.19.34`.
 pub fn binary_version(path: &Path) -> Option<String> {
-    let out = Command::new(path).arg("-v").stdin(Stdio::null()).output().ok()?;
+    let out = Command::new(path)
+        .arg("-v")
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
     s.split_whitespace()
-        .find(|w| (w.starts_with('v') && w[1..].starts_with(|c: char| c.is_ascii_digit())) || w.starts_with("alpha"))
+        .find(|w| {
+            (w.starts_with('v') && w[1..].starts_with(|c: char| c.is_ascii_digit()))
+                || w.starts_with("alpha")
+        })
         .map(str::to_string)
 }
 
@@ -83,7 +99,11 @@ pub fn systemd_available() -> bool {
 }
 
 pub fn supervisor() -> Supervisor {
-    if systemd_available() { Supervisor::Systemd } else { Supervisor::Background }
+    if systemd_available() {
+        Supervisor::Systemd
+    } else {
+        Supervisor::Background
+    }
 }
 
 fn args(paths: &Paths) -> Vec<String> {
@@ -96,8 +116,18 @@ fn args(paths: &Paths) -> Vec<String> {
 }
 
 fn unit_text(bin: &Path, paths: &Paths) -> String {
-    let quote = |s: String| if s.contains(' ') { format!("\"{s}\"") } else { s };
-    let exec = std::iter::once(bin.display().to_string()).chain(args(paths)).map(quote).collect::<Vec<_>>().join(" ");
+    let quote = |s: String| {
+        if s.contains(' ') {
+            format!("\"{s}\"")
+        } else {
+            s
+        }
+    };
+    let exec = std::iter::once(bin.display().to_string())
+        .chain(args(paths))
+        .map(quote)
+        .collect::<Vec<_>>()
+        .join(" ");
     format!(
         "# written by clashtop; changes are overwritten when clashtop reinstalls the unit\n\
          [Unit]\nDescription=mihomo proxy core (managed by clashtop)\nAfter=network-online.target\n\n\
@@ -107,7 +137,12 @@ fn unit_text(bin: &Path, paths: &Paths) -> String {
 }
 
 fn systemctl(args: &[&str]) -> Result<String> {
-    let out = Command::new("systemctl").arg("--user").args(args).stdin(Stdio::null()).output().context("running systemctl")?;
+    let out = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .context("running systemctl")?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         bail!("systemctl --user {}: {}", args.join(" "), err.trim());
@@ -118,7 +153,9 @@ fn systemctl(args: &[&str]) -> Result<String> {
 fn unit_path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+        });
     base.join("systemd/user").join(UNIT)
 }
 
@@ -148,7 +185,12 @@ fn proc_start_secs(pid: u32) -> Option<i64> {
     let after = stat.rsplit_once(')')?.1;
     let start_ticks: f64 = after.split_whitespace().nth(19)?.parse().ok()?;
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
-    let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
+    let uptime: f64 = std::fs::read_to_string("/proc/uptime")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
     let now = crate::time::now_secs() as f64;
     Some((now - uptime + start_ticks / hz) as i64)
 }
@@ -157,7 +199,10 @@ fn proc_start_secs(pid: u32) -> Option<i64> {
 pub fn alive(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
-        .and_then(|s| s.rsplit_once(')').map(|(_, rest)| !rest.trim_start().starts_with('Z')))
+        .and_then(|s| {
+            s.rsplit_once(')')
+                .map(|(_, rest)| !rest.trim_start().starts_with('Z'))
+        })
         .unwrap_or(false)
 }
 
@@ -176,7 +221,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// The pid from the pid file, only if that process really is our core (a
 /// stale file can point at a pid another program reuses).
 fn background_pid(paths: &Paths, bin: &Path) -> Option<u32> {
-    let pid: u32 = std::fs::read_to_string(paths.pid_file()).ok()?.trim().parse().ok()?;
+    let pid: u32 = std::fs::read_to_string(paths.pid_file())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
     if !alive(pid) {
         return None;
     }
@@ -195,7 +244,11 @@ pub fn status(sup: Supervisor, paths: &Paths, bin: Option<&Path>) -> Status {
             .filter(|p| *p > 0),
         Supervisor::Background => bin.and_then(|b| background_pid(paths, b)),
     };
-    Status { running: pid.is_some(), pid, since: pid.and_then(proc_start_secs) }
+    Status {
+        running: pid.is_some(),
+        pid,
+        since: pid.and_then(proc_start_secs),
+    }
 }
 
 pub fn start(sup: Supervisor, bin: &Path, paths: &Paths) -> Result<()> {
@@ -210,7 +263,10 @@ pub fn start(sup: Supervisor, bin: &Path, paths: &Paths) -> Result<()> {
                 return Ok(());
             }
             std::fs::create_dir_all(&paths.state)?;
-            let log = std::fs::OpenOptions::new().create(true).append(true).open(paths.core_log())?;
+            let log = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(paths.core_log())?;
             let child = Command::new(bin)
                 .args(args(paths))
                 .stdin(Stdio::null())
@@ -269,7 +325,10 @@ fn stop_background(bin: &Path, paths: &Paths) -> Result<bool> {
 }
 
 pub fn unit_active() -> bool {
-    Command::new("systemctl").args(["--user", "is-active", "--quiet", UNIT]).status().is_ok_and(|s| s.success())
+    Command::new("systemctl")
+        .args(["--user", "is-active", "--quiet", UNIT])
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Whether the core clashtop started is still alive (it can exit right after
@@ -286,17 +345,24 @@ pub fn last_error(sup: Supervisor, paths: &Paths) -> Option<String> {
     let text = match sup {
         Supervisor::Background => std::fs::read_to_string(paths.core_log()).ok()?,
         Supervisor::Systemd => {
-            let o = Command::new("journalctl").args(["--user", "-u", UNIT, "-n", "40", "-o", "cat", "--no-pager"]).output().ok()?;
+            let o = Command::new("journalctl")
+                .args(["--user", "-u", UNIT, "-n", "40", "-o", "cat", "--no-pager"])
+                .output()
+                .ok()?;
             String::from_utf8_lossy(&o.stdout).into_owned()
         }
     };
-    text.lines().rev().take(60).find(|l| l.contains("level=fatal") || l.contains("level=error")).map(|l| {
-        // time="…" level=error msg="the message"
-        match l.split_once("msg=") {
-            Some((_, m)) => m.trim().trim_matches('"').replace("\\\"", "\""),
-            None => l.trim().to_string(),
-        }
-    })
+    text.lines()
+        .rev()
+        .take(60)
+        .find(|l| l.contains("level=fatal") || l.contains("level=error"))
+        .map(|l| {
+            // time="…" level=error msg="the message"
+            match l.split_once("msg=") {
+                Some((_, m)) => m.trim().trim_matches('"').replace("\\\"", "\""),
+                None => l.trim().to_string(),
+            }
+        })
 }
 
 /// Something already listens on this address (`host:port`).
@@ -337,7 +403,10 @@ pub fn file_has_net_admin(bin: &Path) -> Option<bool> {
 }
 
 pub fn setcap_command(bin: &Path) -> String {
-    format!("sudo setcap cap_net_admin,cap_net_bind_service+ep {}", bin.display())
+    format!(
+        "sudo setcap cap_net_admin,cap_net_bind_service+ep {}",
+        bin.display()
+    )
 }
 
 pub fn is_root() -> bool {
@@ -359,7 +428,14 @@ pub fn asset_arch() -> Result<String> {
             let has = |f: &str| flags.split_whitespace().any(|x| x == f);
             let v2 = ["sse4_2", "popcnt", "ssse3", "cx16"].iter().all(|f| has(f));
             let v3 = v2 && ["avx2", "bmi2", "fma", "movbe"].iter().all(|f| has(f));
-            Ok(if v3 { "amd64-v3" } else if v2 { "amd64-v2" } else { "amd64-v1" }.into())
+            Ok(if v3 {
+                "amd64-v3"
+            } else if v2 {
+                "amd64-v2"
+            } else {
+                "amd64-v1"
+            }
+            .into())
         }
         "aarch64" => Ok("arm64".into()),
         "arm" => Ok("armv7".into()),
@@ -398,13 +474,27 @@ pub async fn latest_release(mirror: &str) -> Result<Release> {
         .error_for_status()?
         .json()
         .await?;
-    let tag = v["tag_name"].as_str().ok_or_else(|| anyhow!("release has no tag"))?.to_string();
+    let tag = v["tag_name"]
+        .as_str()
+        .ok_or_else(|| anyhow!("release has no tag"))?
+        .to_string();
     let name = format!("mihomo-linux-{}-{tag}.gz", asset_arch()?);
     let assets = v["assets"].as_array().cloned().unwrap_or_default();
-    let find = |n: &str| assets.iter().find(|a| a["name"].as_str() == Some(n)).cloned();
+    let find = |n: &str| {
+        assets
+            .iter()
+            .find(|a| a["name"].as_str() == Some(n))
+            .cloned()
+    };
     let asset = find(&name).ok_or_else(|| anyhow!("{name} is not in release {tag}"))?;
-    let gh_url = asset["browser_download_url"].as_str().unwrap_or_default().to_string();
-    let mut sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_string);
+    let gh_url = asset["browser_download_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let mut sha256 = asset["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(str::to_string);
     if sha256.is_none() {
         if let Some(sums) = find("checksums.txt") {
             let url = sums["browser_download_url"].as_str().unwrap_or_default();
@@ -412,18 +502,28 @@ pub async fn latest_release(mirror: &str) -> Result<Release> {
                 let text = r.text().await.unwrap_or_default();
                 sha256 = text.lines().find_map(|l| {
                     let (h, f) = l.split_once(char::is_whitespace)?;
-                    (f.trim().trim_start_matches("./").trim_start_matches('*') == name).then(|| h.to_string())
+                    (f.trim().trim_start_matches("./").trim_start_matches('*') == name)
+                        .then(|| h.to_string())
                 });
             }
         }
     }
-    Ok(Release { tag, asset: name, url: format!("{mirror}{gh_url}"), sha256 })
+    Ok(Release {
+        tag,
+        asset: name,
+        url: format!("{mirror}{gh_url}"),
+        sha256,
+    })
 }
 
 /// Downloads, verifies and installs a release as the managed core.
 pub async fn download_and_install(rel: &Release, paths: &Paths) -> Result<String> {
     let Some(want) = &rel.sha256 else {
-        bail!("release {} publishes no checksum for {}; download it yourself and run `clashtop core install <file>`", rel.tag, rel.asset);
+        bail!(
+            "release {} publishes no checksum for {}; download it yourself and run `clashtop core install <file>`",
+            rel.tag,
+            rel.asset
+        );
     };
     let bytes = http("clashtop")?
         .get(&rel.url)
@@ -435,7 +535,10 @@ pub async fn download_and_install(rel: &Release, paths: &Paths) -> Result<String
         .await?;
     let got = hex(&Sha256::digest(&bytes));
     if !got.eq_ignore_ascii_case(want) {
-        bail!("checksum mismatch for {}: expected {want}, got {got}", rel.asset);
+        bail!(
+            "checksum mismatch for {}: expected {want}, got {got}",
+            rel.asset
+        );
     }
     let paths = paths.clone();
     tokio::task::spawn_blocking(move || install_bytes(&bytes, &paths)).await?
@@ -454,7 +557,9 @@ pub fn sha256_file(p: &Path) -> Result<String> {
 pub fn install_bytes(data: &[u8], paths: &Paths) -> Result<String> {
     let bin = if data.starts_with(&[0x1f, 0x8b]) {
         let mut out = Vec::new();
-        flate2::read::GzDecoder::new(data).read_to_end(&mut out).context("unpacking")?;
+        flate2::read::GzDecoder::new(data)
+            .read_to_end(&mut out)
+            .context("unpacking")?;
         out
     } else {
         data.to_vec()
@@ -481,9 +586,18 @@ mod tests {
 
     #[test]
     fn unit_quotes_paths() {
-        let paths = Paths { config: "/c".into(), data: "/d d".into(), state: "/s".into() };
+        let paths = Paths {
+            config: "/c".into(),
+            data: "/d d".into(),
+            state: "/s".into(),
+        };
         let u = unit_text(Path::new("/d d/core/mihomo"), &paths);
-        assert!(u.contains("ExecStart=\"/d d/core/mihomo\" -d \"/d d/run\" -f \"/d d/run/config.yaml\""), "{u}");
+        assert!(
+            u.contains(
+                "ExecStart=\"/d d/core/mihomo\" -d \"/d d/run\" -f \"/d d/run/config.yaml\""
+            ),
+            "{u}"
+        );
     }
 
     #[test]

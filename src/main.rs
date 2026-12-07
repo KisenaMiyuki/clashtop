@@ -8,8 +8,8 @@ mod core;
 mod i18n;
 mod keys;
 mod live;
-mod paths;
 mod others;
+mod paths;
 mod platform;
 mod profiles;
 mod settings;
@@ -24,11 +24,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use crossterm::event::{
-    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event,
-    EventStream, KeyEventKind,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, Event, EventStream, KeyEventKind,
 };
 use crossterm::execute;
-use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
+use crossterm::terminal::{
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
 use futures_util::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -76,7 +78,11 @@ fn main() -> Result<()> {
             match core::locate(&paths, s.v.core_path.as_deref()) {
                 Some(b) => {
                     let v = core::binary_version(&b.path).unwrap_or_else(|| "?".into());
-                    let src = if b.source == core::Source::Managed { "managed" } else { "external" };
+                    let src = if b.source == core::Source::Managed {
+                        "managed"
+                    } else {
+                        "external"
+                    };
                     println!("{} ({v}, {src})", b.path.display());
                     Ok(())
                 }
@@ -85,7 +91,10 @@ fn main() -> Result<()> {
         }
         ["core", "install", file] => {
             let data = std::fs::read(file).with_context(|| format!("reading {file}"))?;
-            println!("sha256 {}  {file}", core::sha256_file(std::path::Path::new(file))?);
+            println!(
+                "sha256 {}  {file}",
+                core::sha256_file(std::path::Path::new(file))?
+            );
             println!("compare it with the release's published checksum before trusting the file");
             let v = core::install_bytes(&data, &paths)?;
             println!("installed mihomo {v} at {}", paths.managed_core().display());
@@ -98,7 +107,10 @@ fn main() -> Result<()> {
                 let rel = core::latest_release(&s.v.mirror).await?;
                 println!("downloading {} ({})", rel.asset, rel.tag);
                 let v = core::download_and_install(&rel, &paths).await?;
-                println!("installed mihomo {v} at {} (sha256 verified)", paths.managed_core().display());
+                println!(
+                    "installed mihomo {v} at {} (sha256 verified)",
+                    paths.managed_core().display()
+                );
                 Ok(())
             })
         }
@@ -115,13 +127,27 @@ fn setup() -> Result<Term> {
     enable_raw_mode()?;
     let mut out = io::stdout();
     // bracketed paste: a paste arrives as one event, so a trailing newline in it can't submit early
-    execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableFocusChange, EnableBracketedPaste, Clear(ClearType::All))?;
+    execute!(
+        out,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableFocusChange,
+        EnableBracketedPaste,
+        Clear(ClearType::All)
+    )?;
     Ok(Terminal::new(CrosstermBackend::new(out))?)
 }
 
 fn restore() {
     let _ = disable_raw_mode();
-    let _ = execute!(io::stdout(), DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, LeaveAlternateScreen, crossterm::cursor::Show);
+    let _ = execute!(
+        io::stdout(),
+        DisableBracketedPaste,
+        DisableFocusChange,
+        DisableMouseCapture,
+        LeaveAlternateScreen,
+        crossterm::cursor::Show
+    );
 }
 
 fn run_tui(paths: Paths) -> Result<()> {
@@ -194,10 +220,16 @@ fn run_external(ext: &External) -> bool {
     let _ = writeln!(out);
     match ext {
         External::Editor { file, .. } => {
-            let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR")).unwrap_or_else(|_| "vi".into());
+            let editor = std::env::var("VISUAL")
+                .or_else(|_| std::env::var("EDITOR"))
+                .unwrap_or_else(|_| "vi".into());
             let mut parts = editor.split_whitespace();
             let prog = parts.next().unwrap_or("vi");
-            std::process::Command::new(prog).args(parts).arg(file).status().is_ok_and(|s| s.success())
+            std::process::Command::new(prog)
+                .args(parts)
+                .arg(file)
+                .status()
+                .is_ok_and(|s| s.success())
         }
         External::Setcap(bin) => {
             println!("clashtop: granting TUN capabilities to {}", bin.display());

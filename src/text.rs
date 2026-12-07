@@ -19,7 +19,10 @@ pub fn regional_letter(c: char) -> char {
 /// Characters that are never drawn: the emoji variation selector (its width
 /// differs between terminals), zero-width joiners and control characters.
 pub fn is_dropped(c: char) -> bool {
-    matches!(c, '\u{FE0E}' | '\u{FE0F}' | '\u{200B}'..='\u{200F}' | '\u{2060}') || c.is_control()
+    matches!(
+        c,
+        '\u{FE0E}' | '\u{FE0F}' | '\u{200B}'..='\u{200F}' | '\u{2060}'
+    ) || c.is_control()
 }
 
 /// Width of one character in cells, as the renderer draws it.
@@ -199,15 +202,26 @@ pub fn fmt_age(secs: f64) -> String {
 
 /// Uptime as `3d 04:12`.
 pub fn fmt_uptime(secs: u64) -> String {
-    format!("{}d {:02}:{:02}", secs / 86400, secs % 86400 / 3600, secs % 3600 / 60)
+    format!(
+        "{}d {:02}:{:02}",
+        secs / 86400,
+        secs % 86400 / 3600,
+        secs % 3600 / 60
+    )
 }
 
 /// A rounded maximum for graph scales, at least `floor`.
 pub fn nice_max(v: f64, floor: f64, base: f64) -> f64 {
     let v = (v * 1.08).max(floor);
-    let u = if base == 1024.0 { 1024f64.powf((v.ln() / 1024f64.ln()).floor()) } else { 1.0 };
+    let u = if base == 1024.0 {
+        1024f64.powf((v.ln() / 1024f64.ln()).floor())
+    } else {
+        1.0
+    };
     let n = v / u;
-    for m in [1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1000.0] {
+    for m in [
+        1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1000.0,
+    ] {
         if m >= n {
             return m * u;
         }

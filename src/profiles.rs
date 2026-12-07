@@ -46,7 +46,10 @@ impl Profile {
     }
 
     pub fn due(&self, now: i64) -> bool {
-        self.interval_hours > 0 && self.updated.is_none_or(|u| now - u >= self.interval_hours as i64 * 3600)
+        self.interval_hours > 0
+            && self
+                .updated
+                .is_none_or(|u| now - u >= self.interval_hours as i64 * 3600)
     }
 
     /// The URL with its secret part hidden, for display.
@@ -54,7 +57,10 @@ impl Profile {
         match self.url.find('?') {
             Some(i) => format!("{}?••••••••", &self.url[..i]),
             None => {
-                let cut = self.url.len().min(self.url.rfind('/').map(|i| i + 1).unwrap_or(self.url.len()));
+                let cut = self
+                    .url
+                    .len()
+                    .min(self.url.rfind('/').map(|i| i + 1).unwrap_or(self.url.len()));
                 format!("{}••••••••", &self.url[..cut])
             }
         }
@@ -100,17 +106,30 @@ impl Index {
     pub fn unique_name(&self, base: &str) -> String {
         let clean: String = base
             .chars()
-            .map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c })
+            .map(|c| {
+                if c == '/' || c == '\\' || c.is_control() {
+                    '-'
+                } else {
+                    c
+                }
+            })
             .collect::<String>()
             .trim_matches(|c: char| c == '.' || c.is_whitespace())
             .chars()
             .take(40)
             .collect();
-        let clean = if clean.is_empty() { "profile".to_string() } else { clean };
+        let clean = if clean.is_empty() {
+            "profile".to_string()
+        } else {
+            clean
+        };
         if !self.profiles.iter().any(|p| p.name == clean) {
             return clean;
         }
-        (2..).map(|n| format!("{clean}-{n}")).find(|n| !self.profiles.iter().any(|p| &p.name == n)).unwrap_or(clean)
+        (2..)
+            .map(|n| format!("{clean}-{n}"))
+            .find(|n| !self.profiles.iter().any(|p| &p.name == n))
+            .unwrap_or(clean)
     }
 }
 
@@ -129,7 +148,9 @@ pub struct Fetched {
 pub fn parse_userinfo(s: &str) -> (u64, u64, u64, Option<i64>) {
     let mut r = (0u64, 0u64, 0u64, None);
     for part in s.split(';') {
-        let Some((k, v)) = part.split_once('=') else { continue };
+        let Some((k, v)) = part.split_once('=') else {
+            continue;
+        };
         let v = v.trim();
         match k.trim().to_ascii_lowercase().as_str() {
             "upload" => r.0 = v.parse::<f64>().unwrap_or(0.0) as u64,
@@ -150,7 +171,14 @@ fn filename_from_disposition(h: &str) -> Option<String> {
         return Some(percent_decode(v));
     }
     let i = h.find("filename=")?;
-    Some(h[i + 9..].split(';').next()?.trim().trim_matches('"').to_string())
+    Some(
+        h[i + 9..]
+            .split(';')
+            .next()?
+            .trim()
+            .trim_matches('"')
+            .to_string(),
+    )
 }
 
 fn percent_decode(s: &str) -> String {
@@ -172,7 +200,9 @@ fn percent_decode(s: &str) -> String {
 }
 
 fn strip_ext(s: &str) -> String {
-    s.trim_end_matches(".yaml").trim_end_matches(".yml").to_string()
+    s.trim_end_matches(".yaml")
+        .trim_end_matches(".yml")
+        .to_string()
 }
 
 /// Counts proxies and groups; fails when the body isn't a mihomo config.
@@ -180,9 +210,20 @@ pub fn inspect(body: &str) -> Result<(usize, usize)> {
     let v: serde_yaml::Value = serde_yaml::from_str(body).map_err(|_| {
         anyhow!("not a Clash/mihomo YAML config (the provider may want another user agent)")
     })?;
-    let map = v.as_mapping().ok_or_else(|| anyhow!("not a Clash/mihomo YAML config"))?;
-    let count = |k: &str| map.get(k).and_then(|x| x.as_sequence()).map(|s| s.len()).unwrap_or(0);
-    let providers = map.get("proxy-providers").and_then(|x| x.as_mapping()).map(|m| m.len()).unwrap_or(0);
+    let map = v
+        .as_mapping()
+        .ok_or_else(|| anyhow!("not a Clash/mihomo YAML config"))?;
+    let count = |k: &str| {
+        map.get(k)
+            .and_then(|x| x.as_sequence())
+            .map(|s| s.len())
+            .unwrap_or(0)
+    };
+    let providers = map
+        .get("proxy-providers")
+        .and_then(|x| x.as_mapping())
+        .map(|m| m.len())
+        .unwrap_or(0);
     if count("proxies") == 0 && providers == 0 {
         bail!("the config has no proxies or proxy-providers");
     }
@@ -195,7 +236,11 @@ pub async fn fetch(url: &str, user_agent: &str) -> Result<Fetched> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60))
         .build()?;
-    let resp = client.get(url).send().await.context("can't reach the subscription server")?;
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .context("can't reach the subscription server")?;
     let status = resp.status();
     if !status.is_success() {
         bail!("HTTP {}", status.as_u16());
@@ -212,7 +257,12 @@ pub async fn fetch(url: &str, user_agent: &str) -> Result<Fetched> {
         .and_then(|d| filename_from_disposition(&d))
         .or(title)
         .map(|n| strip_ext(&n))
-        .or_else(|| url.split("://").nth(1).and_then(|r| r.split(['/', ':', '?']).next()).map(str::to_string));
+        .or_else(|| {
+            url.split("://")
+                .nth(1)
+                .and_then(|r| r.split(['/', ':', '?']).next())
+                .map(str::to_string)
+        });
     Ok(Fetched {
         body,
         suggested_name,
@@ -271,18 +321,36 @@ mod tests {
 
     #[test]
     fn userinfo_and_names() {
-        assert_eq!(parse_userinfo("upload=10; download=20; total=1000; expire=1795831200"), (10, 20, 1000, Some(1795831200)));
-        assert_eq!(filename_from_disposition("attachment; filename*=UTF-8''nebula%20main.yaml").as_deref(), Some("nebula main.yaml"));
-        assert_eq!(filename_from_disposition("attachment; filename=\"x.yaml\"").as_deref(), Some("x.yaml"));
+        assert_eq!(
+            parse_userinfo("upload=10; download=20; total=1000; expire=1795831200"),
+            (10, 20, 1000, Some(1795831200))
+        );
+        assert_eq!(
+            filename_from_disposition("attachment; filename*=UTF-8''nebula%20main.yaml").as_deref(),
+            Some("nebula main.yaml")
+        );
+        assert_eq!(
+            filename_from_disposition("attachment; filename=\"x.yaml\"").as_deref(),
+            Some("x.yaml")
+        );
         assert_eq!(decode_b64("5L2g5aW9").as_deref(), Some("你好"));
-        let idx = Index { active: None, profiles: vec![Profile { name: "a".into(), ..Default::default() }] };
+        let idx = Index {
+            active: None,
+            profiles: vec![Profile {
+                name: "a".into(),
+                ..Default::default()
+            }],
+        };
         assert_eq!(idx.unique_name("a"), "a-2");
         assert_eq!(idx.unique_name("x/y"), "x-y");
     }
 
     #[test]
     fn inspects_configs() {
-        assert_eq!(inspect("proxies:\n  - {name: a, type: ss}\nproxy-groups: []\n").unwrap(), (1, 0));
+        assert_eq!(
+            inspect("proxies:\n  - {name: a, type: ss}\nproxy-groups: []\n").unwrap(),
+            (1, 0)
+        );
         assert!(inspect("dm1lc3M6Ly8=").is_err());
     }
 }

@@ -4,7 +4,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 pub fn now_secs() -> i64 {
@@ -42,7 +45,14 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
         return None;
     }
     let num = |a: usize, n: usize| -> Option<i64> { s.get(a..a + n)?.parse().ok() };
-    let (y, mo, d, h, mi, se) = (num(0, 4)?, num(5, 2)?, num(8, 2)?, num(11, 2)?, num(14, 2)?, num(17, 2)?);
+    let (y, mo, d, h, mi, se) = (
+        num(0, 4)?,
+        num(5, 2)?,
+        num(8, 2)?,
+        num(11, 2)?,
+        num(14, 2)?,
+        num(17, 2)?,
+    );
     if y < 1971 {
         return None; // Go's zero time and similar placeholders
     }
@@ -102,7 +112,11 @@ pub fn hms(secs: i64) -> String {
 
 pub fn hms_12(secs: i64) -> String {
     let (_, _, _, h, m, s) = local(secs);
-    format!("{}:{m:02}:{s:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "am" } else { "pm" })
+    format!(
+        "{}:{m:02}:{s:02} {}",
+        if h % 12 == 0 { 12 } else { h % 12 },
+        if h < 12 { "am" } else { "pm" }
+    )
 }
 
 pub fn date(secs: i64) -> String {
@@ -122,8 +136,14 @@ mod tests {
     #[test]
     fn rfc3339() {
         assert_eq!(parse_rfc3339("1970-01-02T00:00:00Z"), None);
-        assert_eq!(parse_rfc3339("2026-11-28T10:00:00.5+08:00"), Some(1_795_831_200_500));
-        assert_eq!(parse_rfc3339("2026-11-28T02:00:00Z"), Some(1_795_831_200_000));
+        assert_eq!(
+            parse_rfc3339("2026-11-28T10:00:00.5+08:00"),
+            Some(1_795_831_200_500)
+        );
+        assert_eq!(
+            parse_rfc3339("2026-11-28T02:00:00Z"),
+            Some(1_795_831_200_000)
+        );
         assert_eq!(parse_rfc3339("0001-01-01T00:00:00Z"), None);
         assert_eq!(civil_from_days(days_from_civil(2027, 3, 14)), (2027, 3, 14));
     }

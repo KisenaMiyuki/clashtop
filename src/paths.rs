@@ -16,7 +16,9 @@ pub struct Paths {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn xdg(var: &str, fallback: &str) -> PathBuf {
@@ -30,7 +32,11 @@ impl Paths {
     pub fn detect() -> Self {
         if let Some(root) = std::env::var_os("CLASHTOP_HOME") {
             let root = PathBuf::from(root);
-            return Paths { config: root.join("config"), data: root.join("data"), state: root.join("state") };
+            return Paths {
+                config: root.join("config"),
+                data: root.join("data"),
+                state: root.join("state"),
+            };
         }
         Paths {
             config: xdg("XDG_CONFIG_HOME", ".config").join("clashtop"),
@@ -43,7 +49,9 @@ impl Paths {
         self.config.join("settings.toml")
     }
     pub fn overrides(&self, profile: &str) -> PathBuf {
-        self.config.join("overrides").join(format!("{profile}.yaml"))
+        self.config
+            .join("overrides")
+            .join(format!("{profile}.yaml"))
     }
     pub fn custom_rules(&self, profile: &str) -> PathBuf {
         self.config.join("rules").join(format!("{profile}.yaml"))

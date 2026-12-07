@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::api::{Api, Configs, Connection, LogLine, Proxy, ProxyProvider, Rule, RuleProvider, Snapshot, Traffic, Version};
+use crate::api::{
+    Api, Configs, Connection, LogLine, Proxy, ProxyProvider, Rule, RuleProvider, Snapshot, Traffic,
+    Version,
+};
 use crate::core::{Binary, Release, Status, Supervisor};
 use crate::i18n::t;
 use crate::live::Control;
@@ -30,7 +33,14 @@ pub enum Screen {
 
 impl Screen {
     /// The order users see and press (1 to 6).
-    pub const ALL: [Screen; 6] = [Screen::Dash, Screen::Proxies, Screen::Profiles, Screen::Conns, Screen::Logs, Screen::Rules];
+    pub const ALL: [Screen; 6] = [
+        Screen::Dash,
+        Screen::Proxies,
+        Screen::Profiles,
+        Screen::Conns,
+        Screen::Logs,
+        Screen::Rules,
+    ];
 
     pub fn key(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0) + 1
@@ -53,7 +63,10 @@ impl Screen {
 
     /// Screens that show data only a running core can give.
     pub fn needs_core(self) -> bool {
-        matches!(self, Screen::Proxies | Screen::Conns | Screen::Logs | Screen::Rules)
+        matches!(
+            self,
+            Screen::Proxies | Screen::Conns | Screen::Logs | Screen::Rules
+        )
     }
 }
 
@@ -211,7 +224,11 @@ pub enum Msg {
     Latest(Result<Release, String>),
     GroupTested(String),
     /// A profile download finished: (name, the URL when it is a new profile, result).
-    Fetched(String, Option<String>, Result<crate::profiles::Fetched, String>),
+    Fetched(
+        String,
+        Option<String>,
+        Result<crate::profiles::Fetched, String>,
+    ),
     /// TUN preflight came back: Ok(true) can switch, Ok(false) needs the capability.
     TunPreflight(Result<bool, String>),
     TunApplied(bool, Result<bool, String>),
@@ -223,7 +240,13 @@ pub enum Msg {
 }
 
 pub const HIST: usize = 600;
-pub const SORTS: [(&str, &str); 5] = [("down", "down-speed"), ("up", "up-speed"), ("total", "total"), ("age", "age"), ("host", "host")];
+pub const SORTS: [(&str, &str); 5] = [
+    ("down", "down-speed"),
+    ("up", "up-speed"),
+    ("total", "total"),
+    ("age", "age"),
+    ("host", "host"),
+];
 
 pub struct App {
     pub paths: Paths,
@@ -295,7 +318,10 @@ pub fn palette(s: &Settings) -> Palette {
         ColorMode::True => true,
         ColorMode::Ansi256 => false,
     };
-    Palette { t: theme::by_name(&s.v.theme), truecolor }
+    Palette {
+        t: theme::by_name(&s.v.theme),
+        truecolor,
+    }
 }
 
 impl App {
@@ -352,9 +378,15 @@ impl App {
             popup: None,
             input: None,
             toast: None,
-            px: PxState { nodes_focus: true, ..Default::default() },
+            px: PxState {
+                nodes_focus: true,
+                ..Default::default()
+            },
             cn: CnState::default(),
-            lg: LgState { level: 1, ..Default::default() },
+            lg: LgState {
+                level: 1,
+                ..Default::default()
+            },
             pf: PfState::default(),
             rl: RlState::default(),
             st: StState::default(),
@@ -374,7 +406,12 @@ impl App {
             last_core_check: Instant::now() - Duration::from_secs(60),
             last_profile_check: Instant::now(),
         };
-        if let Some(i) = app.profiles.active.as_ref().and_then(|a| app.profiles.profiles.iter().position(|p| &p.name == a)) {
+        if let Some(i) = app
+            .profiles
+            .active
+            .as_ref()
+            .and_then(|a| app.profiles.profiles.iter().position(|p| &p.name == a))
+        {
             app.pf.sel = i;
         }
         let _ = crate::confgen::write_proxy_env(&app.paths, &app.settings.v);
@@ -392,7 +429,9 @@ impl App {
             h.abort();
         }
         self.api = Api::new(&self.settings.v.controller, &self.settings.v.secret);
-        self.ctl.online.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.ctl
+            .online
+            .store(false, std::sync::atomic::Ordering::Relaxed);
         self.tasks = crate::live::spawn(self.api.clone(), self.tx.clone(), self.ctl.clone());
     }
 
@@ -400,7 +439,11 @@ impl App {
     pub fn toast(&mut self, text: impl Into<String>, err: bool) {
         let text = text.into();
         let ms = (1200 + 45 * crate::text::width(&text) as u64).max(if err { 5000 } else { 3200 });
-        self.toast = Some(Toast { text, err, until: Instant::now() + Duration::from_millis(ms) });
+        self.toast = Some(Toast {
+            text,
+            err,
+            until: Instant::now() + Duration::from_millis(ms),
+        });
     }
 
     // ───────────── other cores ─────────────
@@ -408,7 +451,12 @@ impl App {
     /// clashtop's own ports and network, which decide what another core means.
     pub fn ours(&self) -> Ours {
         let api = crate::live::controller_port(&self.settings.v.controller).unwrap_or(9090);
-        Ours { ports: [self.settings.v.port, api], mirrored: self.net.wsl_mirrored, tun_on: self.tun_on(), wsl: self.platform == Kind::Wsl }
+        Ours {
+            ports: [self.settings.v.port, api],
+            mirrored: self.net.wsl_mirrored,
+            tun_on: self.tun_on(),
+            wsl: self.platform == Kind::Wsl,
+        }
     }
 
     /// The other core that matters most, with what it means.
@@ -430,7 +478,9 @@ impl App {
     /// there is none.
     pub fn warn_other(&mut self) -> bool {
         let ours = self.ours();
-        let Some((o, risk)) = self.worst_other() else { return false };
+        let Some((o, risk)) = self.worst_other() else {
+            return false;
+        };
         let text = o.message(&ours);
         self.toast(text, matches!(risk, Risk::Ports(_)));
         true
@@ -441,9 +491,19 @@ impl App {
         self.others.extend(found);
         let ours = self.ours();
         // a toast for the newly found core that matters most
-        let new: Vec<OtherCore> = self.others.iter().filter(|o| o.place == place && !self.others_seen.contains(&(o.place, o.pid))).cloned().collect();
+        let new: Vec<OtherCore> = self
+            .others
+            .iter()
+            .filter(|o| o.place == place && !self.others_seen.contains(&(o.place, o.pid)))
+            .cloned()
+            .collect();
         self.others_seen.retain(|k| k.0 != place);
-        self.others_seen.extend(self.others.iter().filter(|o| o.place == place).map(|o| (o.place, o.pid)));
+        self.others_seen.extend(
+            self.others
+                .iter()
+                .filter(|o| o.place == place)
+                .map(|o| (o.place, o.pid)),
+        );
         if let Some(o) = crate::others::worst(&new, &ours) {
             // a lesser core doesn't replace a warning that is still showing
             let worst = self.worst_other().map(|(w, _)| (w.place, w.pid)) == Some((o.place, o.pid));
@@ -459,7 +519,10 @@ impl App {
         if self.platform != Kind::Wsl || self.is_busy("windows-cores") {
             return;
         }
-        if self.last_windows_check.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
+        if self
+            .last_windows_check
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
+        {
             return;
         }
         self.last_windows_check = Some(Instant::now());
@@ -476,12 +539,20 @@ impl App {
     }
 
     pub fn mode(&self) -> String {
-        self.configs.as_ref().map(|c| c.mode.to_lowercase()).filter(|m| !m.is_empty()).unwrap_or_else(|| self.settings.v.mode.clone())
+        self.configs
+            .as_ref()
+            .map(|c| c.mode.to_lowercase())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| self.settings.v.mode.clone())
     }
 
     /// The name of mihomo's own TUN device, which isn't someone else's TUN.
     pub fn own_tun_device(&self) -> String {
-        self.configs.as_ref().map(|c| c.tun.device.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| "Meta".into())
+        self.configs
+            .as_ref()
+            .map(|c| c.tun.device.clone())
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| "Meta".into())
     }
 
     pub fn tun_on(&self) -> bool {
@@ -512,7 +583,12 @@ impl App {
         let mut out = vec![start.to_string()];
         let mut cur = start.to_string();
         for _ in 0..8 {
-            match self.proxies.get(&cur).and_then(|p| p.now.clone()).filter(|n| !n.is_empty()) {
+            match self
+                .proxies
+                .get(&cur)
+                .and_then(|p| p.now.clone())
+                .filter(|n| !n.is_empty())
+            {
                 Some(n) if !out.contains(&n) => {
                     out.push(n.clone());
                     cur = n;
@@ -525,12 +601,17 @@ impl App {
 
     /// The policy of the final MATCH rule: where traffic goes by default in rule mode.
     pub fn match_policy(&self) -> Option<String> {
-        self.rules.iter().rev().find(|r| r.kind.eq_ignore_ascii_case("match")).map(|r| r.proxy.clone())
+        self.rules
+            .iter()
+            .rev()
+            .find(|r| r.kind.eq_ignore_ascii_case("match"))
+            .map(|r| r.proxy.clone())
     }
 
     fn order_groups(&mut self) {
         let p = &self.proxies;
-        let visible = |n: &str| p.get(n).is_some_and(|x| x.is_group() && !x.hidden) && n != "GLOBAL";
+        let visible =
+            |n: &str| p.get(n).is_some_and(|x| x.is_group() && !x.hidden) && n != "GLOBAL";
         let mut out: Vec<String> = vec![];
         if let Some(g) = p.get("GLOBAL") {
             for n in g.all.iter().flatten() {
@@ -539,7 +620,11 @@ impl App {
                 }
             }
         }
-        let mut rest: Vec<String> = p.keys().filter(|n| visible(n) && !out.contains(n)).cloned().collect();
+        let mut rest: Vec<String> = p
+            .keys()
+            .filter(|n| visible(n) && !out.contains(n))
+            .cloned()
+            .collect();
         rest.sort();
         out.extend(rest);
         if p.contains_key("GLOBAL") {
@@ -557,7 +642,13 @@ impl App {
             .filter(|r| {
                 f.is_empty() || {
                     let c = &r.c;
-                    let hay = format!("{} {} {} {}", c.host(), c.metadata.process, c.rule_text(), c.chains.join(" "));
+                    let hay = format!(
+                        "{} {} {} {}",
+                        c.host(),
+                        c.metadata.process,
+                        c.rule_text(),
+                        c.chains.join(" ")
+                    );
                     crate::text::plain(&hay).to_lowercase().contains(&f)
                 }
             })
@@ -574,12 +665,19 @@ impl App {
 
     pub fn log_list(&self) -> Vec<&LogEntry> {
         let f = self.lg.filter.to_lowercase();
-        self.logs.iter().filter(|l| l.level >= self.lg.level && (f.is_empty() || l.text.to_lowercase().contains(&f))).collect()
+        self.logs
+            .iter()
+            .filter(|l| {
+                l.level >= self.lg.level && (f.is_empty() || l.text.to_lowercase().contains(&f))
+            })
+            .collect()
     }
 
     /// Members of a group as the Proxies screen lists them.
     pub fn group_items(&self, group: &str) -> Vec<String> {
-        let Some(g) = self.proxies.get(group) else { return vec![] };
+        let Some(g) = self.proxies.get(group) else {
+            return vec![];
+        };
         let f = self.px.filter.to_lowercase();
         let mut items: Vec<String> = g
             .all
@@ -589,11 +687,16 @@ impl App {
             .cloned()
             .collect();
         use crate::settings::NodeSort;
-        let is_node = |n: &String| self.proxies.get(n).is_some_and(|p| !p.is_group() && p.kind != "Direct" && p.kind != "Reject");
+        let is_node = |n: &String| {
+            self.proxies
+                .get(n)
+                .is_some_and(|p| !p.is_group() && p.kind != "Direct" && p.kind != "Reject")
+        };
         match self.settings.v.nodes_sort {
             NodeSort::Subscription => {}
             sort => {
-                let (head, mut nodes): (Vec<String>, Vec<String>) = items.into_iter().partition(|n| !is_node(n));
+                let (head, mut nodes): (Vec<String>, Vec<String>) =
+                    items.into_iter().partition(|n| !is_node(n));
                 let key = |n: &String| match self.delay_of(n) {
                     Some(d) if d > 0 => d as u64,
                     Some(_) => 1_000_000,
@@ -696,7 +799,11 @@ impl App {
         if level >= 3 && l.payload.contains("TUN") {
             self.tun_failed = true;
         }
-        self.logs.push_back(LogEntry { t: crate::time::now_secs(), level, text: l.payload });
+        self.logs.push_back(LogEntry {
+            t: crate::time::now_secs(),
+            level,
+            text: l.payload,
+        });
         if self.logs.len() > 2000 {
             self.logs.pop_front();
         }
@@ -719,7 +826,10 @@ impl App {
                 *self.host_totals.entry(c.host().to_string()).or_default() += c.download + c.upload;
             }
             let mut hist = self.prev.remove(&c.id).unwrap_or_default();
-            let (ld, lu) = hist.back().map(|h| (h.1, h.2)).unwrap_or((c.download, c.upload));
+            let (ld, lu) = hist
+                .back()
+                .map(|h| (h.1, h.2))
+                .unwrap_or((c.download, c.upload));
             let (dd, du) = (c.download.saturating_sub(ld), c.upload.saturating_sub(lu));
             if dd + du > 0 {
                 *self.host_totals.entry(c.host().to_string()).or_default() += dd + du;
@@ -728,19 +838,31 @@ impl App {
                 }
             }
             hist.push_back((now, c.download, c.upload));
-            while hist.len() > 2 && hist.get(1).is_some_and(|h| now.duration_since(h.0) >= WINDOW) {
+            while hist.len() > 2
+                && hist
+                    .get(1)
+                    .is_some_and(|h| now.duration_since(h.0) >= WINDOW)
+            {
                 hist.pop_front();
             }
             let (down, up) = match hist.front() {
                 Some(&(t0, d0, u0)) if hist.len() > 1 => {
                     let dt = now.duration_since(t0).as_secs_f64().max(0.001);
-                    ((c.download.saturating_sub(d0)) as f64 / dt, (c.upload.saturating_sub(u0)) as f64 / dt)
+                    (
+                        (c.download.saturating_sub(d0)) as f64 / dt,
+                        (c.upload.saturating_sub(u0)) as f64 / dt,
+                    )
                 }
                 _ => (0.0, 0.0),
             };
             let start_ms = crate::time::parse_rfc3339(&c.start).unwrap_or_else(crate::time::now_ms);
             next_prev.insert(c.id.clone(), hist);
-            rows.push(ConnRow { down, up, start_ms, c });
+            rows.push(ConnRow {
+                down,
+                up,
+                start_ms,
+                c,
+            });
         }
         self.prev = next_prev;
         if !self.cn.paused {
@@ -756,7 +878,11 @@ impl App {
 
     /// Called once per refresh step: one graph sample, timers.
     pub fn on_refresh(&mut self) {
-        let (u, d) = if self.online { (self.traffic.up as f64, self.traffic.down as f64) } else { (0.0, 0.0) };
+        let (u, d) = if self.online {
+            (self.traffic.up as f64, self.traffic.down as f64)
+        } else {
+            (0.0, 0.0)
+        };
         self.hist_up.push_back(u);
         self.hist_down.push_back(d);
         while self.hist_up.len() > HIST {
@@ -765,7 +891,11 @@ impl App {
         }
         self.peak_up = self.peak_up.max(u);
         self.peak_down = self.peak_down.max(d);
-        if self.toast.as_ref().is_some_and(|t| t.until < Instant::now()) {
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|t| t.until < Instant::now())
+        {
             self.toast = None;
         }
         if self.last_core_check.elapsed() > Duration::from_secs(5) {
@@ -776,7 +906,10 @@ impl App {
             self.last_profile_check = Instant::now();
             self.update_due_profiles();
         }
-        self.ctl.want_rules.store(self.screen == Screen::Rules, std::sync::atomic::Ordering::Relaxed);
+        self.ctl.want_rules.store(
+            self.screen == Screen::Rules,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     /// Re-reads the core's state off the UI thread.
@@ -790,18 +923,40 @@ impl App {
         tokio::task::spawn_blocking(move || {
             let bin = crate::core::locate(&paths, core_path.as_deref());
             let version = match (&bin, known_version) {
-                (Some(b), Some((kb, v))) if kb.path == b.path && !b.path.with_extension("new").exists() => Some(v),
+                (Some(b), Some((kb, v)))
+                    if kb.path == b.path && !b.path.with_extension("new").exists() =>
+                {
+                    Some(v)
+                }
                 (Some(b), _) => crate::core::binary_version(&b.path),
                 _ => None,
             };
             let sup = crate::core::supervisor();
             let status = crate::core::status(sup, &paths, bin.as_ref().map(|b| b.path.as_path()));
-            let cap_proc = if crate::core::is_root() { Some(true) } else { status.pid.and_then(crate::core::proc_has_net_admin) };
-            let cap_file = bin.as_ref().and_then(|b| crate::core::file_has_net_admin(&b.path));
-            let info = CoreInfo { bin, version, sup, status, cap_proc, cap_file, latest: None, latest_err: None };
+            let cap_proc = if crate::core::is_root() {
+                Some(true)
+            } else {
+                status.pid.and_then(crate::core::proc_has_net_admin)
+            };
+            let cap_file = bin
+                .as_ref()
+                .and_then(|b| crate::core::file_has_net_admin(&b.path));
+            let info = CoreInfo {
+                bin,
+                version,
+                sup,
+                status,
+                cap_proc,
+                cap_file,
+                latest: None,
+                latest_err: None,
+            };
             let tracked = info.status.pid;
             let _ = tx.send(Msg::Core(Box::new(info)));
-            let _ = tx.send(Msg::Others(Place::Local, crate::others::find_local(tracked)));
+            let _ = tx.send(Msg::Others(
+                Place::Local,
+                crate::others::find_local(tracked),
+            ));
             // interfaces come and go (TUN, VPNs), so the network card is re-read too
             let _ = tx.send(Msg::Net(Box::new(crate::platform::gather(platform))));
         });
@@ -814,7 +969,10 @@ impl App {
     /// Applies settings that take effect at once.
     pub fn apply_settings(&mut self, key: &str) {
         match key {
-            "refresh" => self.ctl.refresh_ms.store(self.settings.v.refresh_ms, std::sync::atomic::Ordering::Relaxed),
+            "refresh" => self.ctl.refresh_ms.store(
+                self.settings.v.refresh_ms,
+                std::sync::atomic::Ordering::Relaxed,
+            ),
             "theme" | "colors" => self.pal = palette(&self.settings),
             "language" => crate::i18n::set_language(&self.settings.v.language),
             "controller.address" | "controller.secret" => {
@@ -868,7 +1026,12 @@ impl App {
     }
 
     // implemented in actions.rs
-    fn on_fetched(&mut self, name: String, new: Option<String>, r: Result<crate::profiles::Fetched, String>) {
+    fn on_fetched(
+        &mut self,
+        name: String,
+        new: Option<String>,
+        r: Result<crate::profiles::Fetched, String>,
+    ) {
         crate::actions::on_fetched(self, name, new, r)
     }
     fn on_tun_preflight(&mut self, r: Result<bool, String>) {

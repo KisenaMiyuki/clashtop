@@ -56,7 +56,11 @@ impl Control {
 
 /// The port of a controller address such as `127.0.0.1:9090` or `http://[::1]:9090/`.
 pub fn controller_port(addr: &str) -> Option<u16> {
-    let a = addr.split("://").last().unwrap_or(addr).trim_end_matches('/');
+    let a = addr
+        .split("://")
+        .last()
+        .unwrap_or(addr)
+        .trim_end_matches('/');
     a.rsplit_once(':')?.1.parse().ok()
 }
 
@@ -68,12 +72,18 @@ fn not_ours(port: Option<u16>, tracked: Option<u32>) -> Option<String> {
     match owner(port, tracked) {
         PortOwner::Process(_) | PortOwner::Unknown => None,
         PortOwner::Free => Some(crate::i18n::t("offline-core-not-running")),
-        PortOwner::Other => Some(crate::i18n::tf("offline-port-not-ours", &[("port", (&port.to_string()).into())])),
+        PortOwner::Other => Some(crate::i18n::tf(
+            "offline-port-not-ours",
+            &[("port", (&port.to_string()).into())],
+        )),
     }
 }
 
 pub fn spawn(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) -> Vec<JoinHandle<()>> {
-    vec![tokio::spawn(connector(api.clone(), tx.clone(), ctl.clone())), tokio::spawn(poller(api, tx, ctl))]
+    vec![
+        tokio::spawn(connector(api.clone(), tx.clone(), ctl.clone())),
+        tokio::spawn(poller(api, tx, ctl)),
+    ]
 }
 
 async fn connector(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) {
@@ -163,7 +173,10 @@ async fn connector(api: Api, tx: mpsc::UnboundedSender<Msg>, ctl: Control) {
 
 pub fn short_err(e: &anyhow::Error) -> String {
     let s = format!("{e:#}");
-    if s.contains("Connection refused") || s.contains("connection refused") || s.contains("error sending request") {
+    if s.contains("Connection refused")
+        || s.contains("connection refused")
+        || s.contains("error sending request")
+    {
         "can't connect".into()
     } else {
         s.lines().next().unwrap_or("").chars().take(120).collect()

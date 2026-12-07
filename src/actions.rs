@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::app::{App, AfterEdit, Confirm, External, Msg, Pending, Popup, Screen};
-use crate::others::Risk;
+use crate::app::{AfterEdit, App, Confirm, External, Msg, Pending, Popup, Screen};
 use crate::core::{Source, Supervisor};
 use crate::i18n::{t, tf};
 use crate::live::short_err;
+use crate::others::Risk;
 
 fn spawn_busy<F>(app: &mut App, key: &str, fut: F)
 where
@@ -38,12 +38,26 @@ pub fn select_node(app: &mut App) {
     if needs_core(app) {
         return;
     }
-    let Some(group) = app.groups.get(app.px.g).cloned() else { return };
+    let Some(group) = app.groups.get(app.px.g).cloned() else {
+        return;
+    };
     let items = app.group_items(&group);
-    let Some(node) = items.get(app.px.n).cloned() else { return };
-    let kind = app.proxies.get(&group).map(|g| g.kind.clone()).unwrap_or_default();
+    let Some(node) = items.get(app.px.n).cloned() else {
+        return;
+    };
+    let kind = app
+        .proxies
+        .get(&group)
+        .map(|g| g.kind.clone())
+        .unwrap_or_default();
     if kind != "Selector" {
-        app.toast(tf("group-picks-itself", &[("group", (&group).into()), ("type", (&kind).into())]), true);
+        app.toast(
+            tf(
+                "group-picks-itself",
+                &[("group", (&group).into()), ("type", (&kind).into())],
+            ),
+            true,
+        );
         return;
     }
     if let Some(g) = app.proxies.get_mut(&group) {
@@ -64,11 +78,16 @@ pub fn test_group(app: &mut App) {
     if needs_core(app) {
         return;
     }
-    let Some(group) = app.groups.get(app.px.g).cloned() else { return };
+    let Some(group) = app.groups.get(app.px.g).cloned() else {
+        return;
+    };
     app.px.testing = Some(group.clone());
     let api = app.api.clone();
     let tx = app.tx.clone();
-    let (url, timeout) = (app.settings.v.delay_url.clone(), app.settings.v.delay_timeout);
+    let (url, timeout) = (
+        app.settings.v.delay_url.clone(),
+        app.settings.v.delay_timeout,
+    );
     tokio::spawn(async move {
         if let Err(e) = api.group_delay(&group, &url, timeout).await {
             let _ = tx.send(Msg::Toast(e.to_string(), true));
@@ -136,7 +155,9 @@ pub fn toggle_tun(app: &mut App) {
             Ok(true)
         } else {
             // the running process's effective set, not the file on disk
-            Ok(pid.and_then(crate::core::proc_has_net_admin).unwrap_or(false))
+            Ok(pid
+                .and_then(crate::core::proc_has_net_admin)
+                .unwrap_or(false))
         };
         let _ = tx.send(Msg::TunPreflight(r));
     });
@@ -165,7 +186,8 @@ fn apply_tun(app: &mut App, want: bool) {
     let tx = app.tx.clone();
     tokio::spawn(async move {
         let r = async {
-            api.patch_configs(json!({ "tun": { "enable": want } })).await?;
+            api.patch_configs(json!({ "tun": { "enable": want } }))
+                .await?;
             // the PATCH can succeed while creating the interface fails: read it back
             tokio::time::sleep(Duration::from_millis(1200)).await;
             Ok::<bool, anyhow::Error>(api.configs().await?.tun.enable)
@@ -189,7 +211,9 @@ pub fn on_tun_applied(app: &mut App, want: bool, r: Result<bool, String>) {
             // TUN on or off shows in the header and the core card; a toast only
             // when another core (or another TUN or VPN) can put traffic through two proxies
             if want {
-                let other_matters = app.worst_other().is_some_and(|(_, r)| matches!(r, Risk::Tun | Risk::Local));
+                let other_matters = app
+                    .worst_other()
+                    .is_some_and(|(_, r)| matches!(r, Risk::Tun | Risk::Local));
                 if other_matters {
                     app.warn_other();
                 } else if let Some(iface) = app.net.foreign_tun(&app.own_tun_device()) {
@@ -271,20 +295,30 @@ pub fn start_core(app: &mut App) {
                 // it can exit right after starting: say why instead of reporting success
                 tokio::time::sleep(Duration::from_millis(1500)).await;
                 let check = tokio::task::spawn_blocking(move || {
-                    (crate::core::ours_alive(sup, &bin.path, &paths), crate::core::last_error(sup, &paths), paths.core_log())
+                    (
+                        crate::core::ours_alive(sup, &bin.path, &paths),
+                        crate::core::last_error(sup, &paths),
+                        paths.core_log(),
+                    )
                 })
                 .await;
                 // success shows on the core card; only a failure gets a toast
                 let msg = match check {
                     Ok((true, ..)) | Err(_) => None,
-                    Ok((false, Some(err), _)) => Some(Msg::Toast(tf("core-exited", &[("error", (&err).into())]), true)),
+                    Ok((false, Some(err), _)) => Some(Msg::Toast(
+                        tf("core-exited", &[("error", (&err).into())]),
+                        true,
+                    )),
                     Ok((false, None, log)) => {
                         let log = if sup == Supervisor::Systemd {
                             format!("journalctl --user -u {}", crate::core::UNIT)
                         } else {
                             crate::paths::Paths::pretty(&log)
                         };
-                        Some(Msg::Toast(tf("core-exited-see-log", &[("log", (&log).into())]), true))
+                        Some(Msg::Toast(
+                            tf("core-exited-see-log", &[("log", (&log).into())]),
+                            true,
+                        ))
                     }
                 };
                 if let Some(msg) = msg {
@@ -311,9 +345,21 @@ pub fn move_to_free_ports(app: &mut App) {
         return;
     }
     let v = app.settings.v.clone();
-    let bind = if v.bind.contains(':') { format!("[{}]", v.bind) } else { v.bind.clone() };
-    let host = v.controller.rsplit_once(':').map(|(h, _)| h.to_string()).unwrap_or_else(|| "127.0.0.1".into());
-    let probe_host = if host == "localhost" { "127.0.0.1".to_string() } else { host.clone() };
+    let bind = if v.bind.contains(':') {
+        format!("[{}]", v.bind)
+    } else {
+        v.bind.clone()
+    };
+    let host = v
+        .controller
+        .rsplit_once(':')
+        .map(|(h, _)| h.to_string())
+        .unwrap_or_else(|| "127.0.0.1".into());
+    let probe_host = if host == "localhost" {
+        "127.0.0.1".to_string()
+    } else {
+        host.clone()
+    };
     let [mp, cp] = app.ours().ports;
     let mut taken = app.taken_by_others();
     if !app.core.status.running {
@@ -325,11 +371,20 @@ pub fn move_to_free_ports(app: &mut App) {
         }
     }
     if taken.is_empty() {
-        let id = if app.others.is_empty() { "other-none-found" } else { "other-no-port-conflict" };
+        let id = if app.others.is_empty() {
+            "other-none-found"
+        } else {
+            "other-no-port-conflict"
+        };
         app.toast(t(id), false);
         return;
     }
-    let mut held: std::collections::HashSet<u16> = app.others.iter().flat_map(|o| o.ports.iter().copied()).chain([mp, cp]).collect();
+    let mut held: std::collections::HashSet<u16> = app
+        .others
+        .iter()
+        .flat_map(|o| o.ports.iter().copied())
+        .chain([mp, cp])
+        .collect();
     let mut next = |p: u16, host: &str| -> Option<u16> {
         let mut n = p;
         loop {
@@ -340,8 +395,16 @@ pub fn move_to_free_ports(app: &mut App) {
             }
         }
     };
-    let nm = if taken.contains(&mp) { next(mp, &bind) } else { Some(mp) };
-    let nc = if taken.contains(&cp) { next(cp, &probe_host) } else { Some(cp) };
+    let nm = if taken.contains(&mp) {
+        next(mp, &bind)
+    } else {
+        Some(mp)
+    };
+    let nc = if taken.contains(&cp) {
+        next(cp, &probe_host)
+    } else {
+        Some(cp)
+    };
     let (Some(nm), Some(nc)) = (nm, nc) else {
         app.toast(t("other-no-port-conflict"), true);
         return;
@@ -360,35 +423,64 @@ pub fn move_to_free_ports(app: &mut App) {
         start_core(app);
     }
     // after starting, so this toast is the one left showing
-    let moved = tf("other-moved", &[("mixed", (&nm.to_string()).into()), ("api", (&nc.to_string()).into())]);
+    let moved = tf(
+        "other-moved",
+        &[
+            ("mixed", (&nm.to_string()).into()),
+            ("api", (&nc.to_string()).into()),
+        ],
+    );
     app.toast(format!("{moved} · {}", t("other-source-again")), false);
 }
 
 /// The first of the core's ports something else already listens on, as a message.
 fn taken_port(app: &App) -> Option<String> {
     let v = &app.settings.v;
-    let proxy = format!("{}:{}", if v.bind.contains(':') { format!("[{}]", v.bind) } else { v.bind.clone() }, v.port);
-    let ctrl_host = v.controller.rsplit_once(':').map(|(h, _)| h.trim_matches(['[', ']'])).unwrap_or("");
+    let proxy = format!(
+        "{}:{}",
+        if v.bind.contains(':') {
+            format!("[{}]", v.bind)
+        } else {
+            v.bind.clone()
+        },
+        v.port
+    );
+    let ctrl_host = v
+        .controller
+        .rsplit_once(':')
+        .map(|(h, _)| h.trim_matches(['[', ']']))
+        .unwrap_or("");
     let local_ctrl = ctrl_host.is_empty()
         || ctrl_host == "localhost"
-        || ctrl_host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+        || ctrl_host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
     let mut checks = vec![(proxy, v.port.to_string(), "proxy.port")];
     if local_ctrl {
         let c = v.controller.replace("localhost", "127.0.0.1");
         let port = c.rsplit(':').next().unwrap_or("").to_string();
         checks.push((c, port, "controller.address"));
     }
-    let (_, port, key) = checks.into_iter().find(|(addr, ..)| crate::core::port_in_use(addr))?;
-    let id = if app.net.wsl_mirrored { "port-in-use-mirrored" } else { "port-in-use" };
+    let (_, port, key) = checks
+        .into_iter()
+        .find(|(addr, ..)| crate::core::port_in_use(addr))?;
+    let id = if app.net.wsl_mirrored {
+        "port-in-use-mirrored"
+    } else {
+        "port-in-use"
+    };
     Some(tf(id, &[("port", (&port).into()), ("key", key.into())]))
 }
 
 pub fn stop_core(app: &mut App) {
-    let Some(bin) = app.core.bin.clone() else { return };
+    let Some(bin) = app.core.bin.clone() else {
+        return;
+    };
     let (sup, paths) = (app.core.sup, app.paths.clone());
     let tx = app.tx.clone();
     spawn_busy(app, "core", async move {
-        let r = tokio::task::spawn_blocking(move || crate::core::stop(sup, &bin.path, &paths)).await;
+        let r =
+            tokio::task::spawn_blocking(move || crate::core::stop(sup, &bin.path, &paths)).await;
         let err = match r {
             Ok(Ok(())) => None,
             Ok(Err(e)) => Some(format!("{e:#}")),
@@ -410,7 +502,8 @@ pub fn restart_core(app: &mut App) {
     let (sup, paths) = (app.core.sup, app.paths.clone());
     let tx = app.tx.clone();
     spawn_busy(app, "core", async move {
-        let r = tokio::task::spawn_blocking(move || crate::core::restart(sup, &bin.path, &paths)).await;
+        let r =
+            tokio::task::spawn_blocking(move || crate::core::restart(sup, &bin.path, &paths)).await;
         let err = match r {
             Ok(Ok(())) => None,
             Ok(Err(e)) => Some(format!("{e:#}")),
@@ -431,7 +524,9 @@ pub fn fetch_latest(app: &mut App) {
     let tx = app.tx.clone();
     let mirror = app.settings.v.mirror.clone();
     spawn_busy(app, "latest", async move {
-        let r = crate::core::latest_release(&mirror).await.map_err(|e| short_err(&e));
+        let r = crate::core::latest_release(&mirror)
+            .await
+            .map_err(|e| short_err(&e));
         let _ = tx.send(Msg::Latest(r));
     });
 }
@@ -444,7 +539,13 @@ pub fn upgrade_core(app: &mut App, then_start: bool) {
     }
     if let Some(b) = &app.core.bin {
         if b.source == Source::External {
-            app.toast(tf("core-external-not-updated", &[("path", (&b.path.display().to_string()).into())]), true);
+            app.toast(
+                tf(
+                    "core-external-not-updated",
+                    &[("path", (&b.path.display().to_string()).into())],
+                ),
+                true,
+            );
             return;
         }
     }
@@ -459,16 +560,25 @@ pub fn upgrade_core(app: &mut App, then_start: bool) {
             Ok(r) => r,
             Err(e) => {
                 let _ = tx.send(Msg::Latest(Err(short_err(&e))));
-                let _ = tx.send(Msg::Upgraded(Err(format!("{} · {}", short_err(&e), t("core-offline-install-hint")))));
+                let _ = tx.send(Msg::Upgraded(Err(format!(
+                    "{} · {}",
+                    short_err(&e),
+                    t("core-offline-install-hint")
+                ))));
                 return;
             }
         };
         let _ = tx.send(Msg::Latest(Ok(rel.clone())));
         if installed.as_deref() == Some(rel.tag.as_str()) {
-            let _ = tx.send(Msg::Toast(tf("core-is-latest", &[("version", (&rel.tag).into())]), true));
+            let _ = tx.send(Msg::Toast(
+                tf("core-is-latest", &[("version", (&rel.tag).into())]),
+                true,
+            ));
             return;
         }
-        let r = crate::core::download_and_install(&rel, &paths).await.map_err(|e| format!("{e:#}"));
+        let r = crate::core::download_and_install(&rel, &paths)
+            .await
+            .map_err(|e| format!("{e:#}"));
         if r.is_ok() && start {
             let p2 = paths.clone();
             let _ = tokio::task::spawn_blocking(move || {
@@ -487,7 +597,10 @@ pub fn on_upgraded(app: &mut App, r: Result<String, String>) {
     match r {
         Ok(v) => {
             app.core.version = Some(v);
-            app.core.bin = Some(crate::core::Binary { path: app.paths.managed_core(), source: Source::Managed });
+            app.core.bin = Some(crate::core::Binary {
+                path: app.paths.managed_core(),
+                source: Source::Managed,
+            });
             // a new binary has no file capabilities: TUN would fail at the next start
             if app.settings.v.tun && !crate::core::is_root() {
                 app.popup = Some(Popup::Cap);
@@ -504,7 +617,9 @@ pub fn close_selected(app: &mut App) {
         return;
     }
     let list = app.conn_list();
-    let Some(r) = list.get(app.cn.sel) else { return };
+    let Some(r) = list.get(app.cn.sel) else {
+        return;
+    };
     let id = r.c.id.clone();
     app.conns.retain(|c| c.c.id != id);
     let api = app.api.clone();
@@ -522,7 +637,11 @@ pub fn close_all(app: &mut App, confirmed: bool) {
     }
     let n = app.conns.len();
     if !confirmed && app.settings.v.confirm_close_all {
-        app.popup = Some(Popup::Confirm(Confirm { text: tf("confirm-close-all-question", &[("count", n.into())]), note: None, action: Pending::CloseAll }));
+        app.popup = Some(Popup::Confirm(Confirm {
+            text: tf("confirm-close-all-question", &[("count", n.into())]),
+            note: None,
+            action: Pending::CloseAll,
+        }));
         return;
     }
     app.conns.clear();
@@ -552,7 +671,10 @@ pub fn update_rule_providers(app: &mut App, all: bool) {
     let names: Vec<String> = if all {
         app.rule_providers.iter().map(|p| p.name.clone()).collect()
     } else {
-        app.rule_providers.get(app.rl.psel).map(|p| vec![p.name.clone()]).unwrap_or_default()
+        app.rule_providers
+            .get(app.rl.psel)
+            .map(|p| vec![p.name.clone()])
+            .unwrap_or_default()
     };
     if names.is_empty() {
         return;
@@ -589,12 +711,19 @@ fn fetch_profile(app: &mut App, name: String, url: String, is_new: bool) {
     let tx = app.tx.clone();
     let ua = app.settings.v.user_agent.clone();
     spawn_busy(app, &key, async move {
-        let r = crate::profiles::fetch(&url, &ua).await.map_err(|e| format!("{e:#}"));
+        let r = crate::profiles::fetch(&url, &ua)
+            .await
+            .map_err(|e| format!("{e:#}"));
         let _ = tx.send(Msg::Fetched(name, is_new.then_some(url), r));
     });
 }
 
-pub fn on_fetched(app: &mut App, name: String, new_url: Option<String>, r: Result<crate::profiles::Fetched, String>) {
+pub fn on_fetched(
+    app: &mut App,
+    name: String,
+    new_url: Option<String>,
+    r: Result<crate::profiles::Fetched, String>,
+) {
     let new = new_url.is_some();
     let f = match r {
         Ok(f) => f,
@@ -605,19 +734,38 @@ pub fn on_fetched(app: &mut App, name: String, new_url: Option<String>, r: Resul
                 }
                 let _ = app.profiles.save(&app.paths);
             }
-            app.toast(format!("{}{e}", if name.is_empty() { String::new() } else { format!("{name}: ") }), true);
+            app.toast(
+                format!(
+                    "{}{e}",
+                    if name.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{name}: ")
+                    }
+                ),
+                true,
+            );
             return;
         }
     };
     let name = if let Some(url) = new_url {
-        let name = app.profiles.unique_name(f.suggested_name.as_deref().unwrap_or("profile"));
-        app.profiles.profiles.push(crate::profiles::Profile { name: name.clone(), url, interval_hours: 24, ..Default::default() });
+        let name = app
+            .profiles
+            .unique_name(f.suggested_name.as_deref().unwrap_or("profile"));
+        app.profiles.profiles.push(crate::profiles::Profile {
+            name: name.clone(),
+            url,
+            interval_hours: 24,
+            ..Default::default()
+        });
         name
     } else {
         name
     };
     let paths = app.paths.clone();
-    let Some(p) = app.profiles.get_mut(&name) else { return };
+    let Some(p) = app.profiles.get_mut(&name) else {
+        return;
+    };
     if let Err(e) = crate::profiles::store(&paths, p, &f) {
         app.toast(e.to_string(), true);
         return;
@@ -636,7 +784,9 @@ pub fn on_fetched(app: &mut App, name: String, new_url: Option<String>, r: Resul
 }
 
 pub fn update_profile(app: &mut App, idx: usize) {
-    let Some(p) = app.profiles.profiles.get(idx) else { return };
+    let Some(p) = app.profiles.profiles.get(idx) else {
+        return;
+    };
     let (name, url) = (p.name.clone(), p.url.clone());
     fetch_profile(app, name, url, false);
 }
@@ -649,17 +799,29 @@ pub fn update_all_profiles(app: &mut App) {
 
 pub fn update_due_profiles(app: &mut App) {
     let now = crate::time::now_secs();
-    let due: Vec<usize> = app.profiles.profiles.iter().enumerate().filter(|(_, p)| p.due(now) && p.error.is_none()).map(|(i, _)| i).collect();
+    let due: Vec<usize> = app
+        .profiles
+        .profiles
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.due(now) && p.error.is_none())
+        .map(|(i, _)| i)
+        .collect();
     for i in due {
         update_profile(app, i);
     }
 }
 
 pub fn use_profile(app: &mut App) {
-    let Some(p) = app.profiles.profiles.get(app.pf.sel) else { return };
+    let Some(p) = app.profiles.profiles.get(app.pf.sel) else {
+        return;
+    };
     let name = p.name.clone();
     if app.profiles.active.as_deref() == Some(name.as_str()) {
-        app.toast(tf("profile-already-active", &[("profile", (&name).into())]), true);
+        app.toast(
+            tf("profile-already-active", &[("profile", (&name).into())]),
+            true,
+        );
         return;
     }
     if !app.paths.subscription(&name).exists() {
@@ -672,7 +834,9 @@ pub fn use_profile(app: &mut App) {
 }
 
 pub fn ask_delete_profile(app: &mut App) {
-    let Some(p) = app.profiles.profiles.get(app.pf.sel) else { return };
+    let Some(p) = app.profiles.profiles.get(app.pf.sel) else {
+        return;
+    };
     if app.profiles.active.as_deref() == Some(p.name.as_str()) {
         app.toast(t("profile-cant-delete-active"), true);
         return;
@@ -689,17 +853,25 @@ fn delete_profile(app: &mut App, name: &str) {
     app.profiles.profiles.retain(|p| p.name != name);
     let _ = std::fs::remove_file(app.paths.subscription(name));
     let _ = app.profiles.save(&app.paths);
-    app.pf.sel = app.pf.sel.min(app.profiles.profiles.len().saturating_sub(1));
+    app.pf.sel = app
+        .pf
+        .sel
+        .min(app.profiles.profiles.len().saturating_sub(1));
 }
 
 pub fn edit_overrides(app: &mut App) {
-    let Some(p) = app.profiles.profiles.get(app.pf.sel) else { return };
+    let Some(p) = app.profiles.profiles.get(app.pf.sel) else {
+        return;
+    };
     let name = p.name.clone();
     let file = app.paths.overrides(&name);
     if !file.exists() {
         let _ = crate::paths::write_atomic(&file, crate::confgen::OVERRIDES_TEMPLATE.as_bytes());
     }
-    app.external = Some(External::Editor { file, then: AfterEdit::Overrides(name) });
+    app.external = Some(External::Editor {
+        file,
+        then: AfterEdit::Overrides(name),
+    });
 }
 
 /// The active profile's custom rules in $EDITOR; saving regenerates and reloads.
@@ -712,11 +884,17 @@ pub fn edit_rules(app: &mut App) {
     if !file.exists() {
         let _ = crate::paths::write_atomic(&file, crate::confgen::RULES_TEMPLATE.as_bytes());
     }
-    app.external = Some(External::Editor { file, then: AfterEdit::Rules(name) });
+    app.external = Some(External::Editor {
+        file,
+        then: AfterEdit::Rules(name),
+    });
 }
 
 pub fn edit_settings(app: &mut App) {
-    app.external = Some(External::Editor { file: app.paths.settings(), then: AfterEdit::Settings });
+    app.external = Some(External::Editor {
+        file: app.paths.settings(),
+        then: AfterEdit::Settings,
+    });
 }
 
 pub fn after_edit(app: &mut App, then: AfterEdit) {
@@ -743,7 +921,9 @@ pub fn go(app: &mut App, s: Screen) {
     app.popup = None;
     app.input = None;
     if s == Screen::Rules {
-        app.ctl.want_rules.store(true, std::sync::atomic::Ordering::Relaxed);
+        app.ctl
+            .want_rules
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         app.ctl.poke.notify_one();
     }
 }

@@ -39,7 +39,8 @@ impl NetInfo {
             .iter()
             .find(|(name, ip, _)| {
                 let o = ip.octets();
-                let tun_range = (o[0] == 198 && (o[1] == 18 || o[1] == 19)) || (o[0] == 172 && o[1] == 19 && o[2] == 0 && o[3] < 4);
+                let tun_range = (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                    || (o[0] == 172 && o[1] == 19 && o[2] == 0 && o[3] < 4);
                 tun_range && name != own && name != "lo"
             })
             .map(|(name, ..)| name.clone())
@@ -63,7 +64,9 @@ pub fn detect(setting: &str) -> Kind {
         "server" => return Kind::Server,
         _ => {}
     }
-    if std::env::var_os("WSL_DISTRO_NAME").is_some() || read("/proc/version").to_lowercase().contains("microsoft") {
+    if std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || read("/proc/version").to_lowercase().contains("microsoft")
+    {
         Kind::Wsl
     } else if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| !d.is_empty()) {
         Kind::Desktop
@@ -79,7 +82,10 @@ fn default_route() -> Option<(String, String)> {
         if f.len() > 2 && f[1] == "00000000" {
             let g = u32::from_str_radix(f[2], 16).ok()?;
             let b = g.to_le_bytes();
-            return Some((f[0].to_string(), format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3])));
+            return Some((
+                f[0].to_string(),
+                format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]),
+            ));
         }
     }
     None
@@ -101,13 +107,20 @@ fn all_addresses() -> Vec<(String, std::net::Ipv4Addr, u32)> {
             if ifa.ifa_addr.is_null() || (*ifa.ifa_addr).sa_family as i32 != libc::AF_INET {
                 continue;
             }
-            let name = std::ffi::CStr::from_ptr(ifa.ifa_name).to_string_lossy().to_string();
+            let name = std::ffi::CStr::from_ptr(ifa.ifa_name)
+                .to_string_lossy()
+                .to_string();
             let addr = &*(ifa.ifa_addr as *const libc::sockaddr_in);
             let ip = std::net::Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
             let prefix = if ifa.ifa_netmask.is_null() {
                 32
             } else {
-                u32::from_be((*(ifa.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr).count_ones()
+                u32::from_be(
+                    (*(ifa.ifa_netmask as *const libc::sockaddr_in))
+                        .sin_addr
+                        .s_addr,
+                )
+                .count_ones()
             };
             out.push((name, ip, prefix));
         }
@@ -120,20 +133,33 @@ fn all_addresses() -> Vec<(String, std::net::Ipv4Addr, u32)> {
 /// releases; older ones fall back to reading `.wslconfig` in the Windows user
 /// folders, which misses a config kept elsewhere.
 fn wsl_mode() -> String {
-    if let Ok(o) = std::process::Command::new("wslinfo").arg("--networking-mode").stderr(std::process::Stdio::null()).output() {
+    if let Ok(o) = std::process::Command::new("wslinfo")
+        .arg("--networking-mode")
+        .stderr(std::process::Stdio::null())
+        .output()
+    {
         let m = String::from_utf8_lossy(&o.stdout).trim().to_lowercase();
         if o.status.success() && !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric()) {
             return m;
         }
     }
-    if wsl_mirrored() { "mirrored".into() } else { "nat".into() }
+    if wsl_mirrored() {
+        "mirrored".into()
+    } else {
+        "nat".into()
+    }
 }
 
 fn wsl_mirrored() -> bool {
-    let Ok(users) = std::fs::read_dir("/mnt/c/Users") else { return false };
+    let Ok(users) = std::fs::read_dir("/mnt/c/Users") else {
+        return false;
+    };
     users.flatten().any(|u| {
-        let text = std::fs::read_to_string(u.path().join(".wslconfig")).unwrap_or_default().to_lowercase();
-        text.lines().any(|l| l.replace(' ', "").starts_with("networkingmode=mirrored"))
+        let text = std::fs::read_to_string(u.path().join(".wslconfig"))
+            .unwrap_or_default()
+            .to_lowercase();
+        text.lines()
+            .any(|l| l.replace(' ', "").starts_with("networkingmode=mirrored"))
     })
 }
 
@@ -147,18 +173,29 @@ pub fn gather(kind: Kind) -> NetInfo {
     let kernel = read("/proc/sys/kernel/osrelease").trim().to_string();
     let (iface, gateway) = default_route().unwrap_or_default();
     let addrs = all_addresses();
-    let address = addrs.iter().find(|(n, ..)| *n == iface).map(|(_, ip, pre)| format!("{ip}/{pre}")).unwrap_or_default();
-    let wireless = !iface.is_empty() && Path::new(&format!("/sys/class/net/{iface}/wireless")).exists();
+    let address = addrs
+        .iter()
+        .find(|(n, ..)| *n == iface)
+        .map(|(_, ip, pre)| format!("{ip}/{pre}"))
+        .unwrap_or_default();
+    let wireless =
+        !iface.is_empty() && Path::new(&format!("/sys/class/net/{iface}/wireless")).exists();
     let dns = read("/etc/resolv.conf")
         .lines()
         .find_map(|l| l.strip_prefix("nameserver").map(|v| v.trim().to_string()))
         .unwrap_or_default();
-    let wsl_mode = if kind == Kind::Wsl { wsl_mode() } else { String::new() };
+    let wsl_mode = if kind == Kind::Wsl {
+        wsl_mode()
+    } else {
+        String::new()
+    };
     let tunnels = std::fs::read_dir("/sys/class/net")
         .map(|d| {
             d.flatten()
                 .map(|e| e.file_name().to_string_lossy().to_string())
-                .filter(|n| n.starts_with("tailscale") || n.starts_with("wg") || n.starts_with("zt"))
+                .filter(|n| {
+                    n.starts_with("tailscale") || n.starts_with("wg") || n.starts_with("zt")
+                })
                 .filter(|n| read(&format!("/sys/class/net/{n}/operstate")).trim() != "down")
                 .collect()
         })
@@ -187,11 +224,15 @@ mod tests {
     #[test]
     fn finds_foreign_tun() {
         let mut n = NetInfo {
-            addrs: vec![("eth0".into(), Ipv4Addr::new(192, 168, 1, 5), 24), ("Meta".into(), Ipv4Addr::new(198, 18, 0, 1), 30)],
+            addrs: vec![
+                ("eth0".into(), Ipv4Addr::new(192, 168, 1, 5), 24),
+                ("Meta".into(), Ipv4Addr::new(198, 18, 0, 1), 30),
+            ],
             ..Default::default()
         };
         assert_eq!(n.foreign_tun("Meta"), None);
-        n.addrs.push(("eth1".into(), Ipv4Addr::new(172, 19, 0, 1), 30));
+        n.addrs
+            .push(("eth1".into(), Ipv4Addr::new(172, 19, 0, 1), 30));
         assert_eq!(n.foreign_tun("Meta").as_deref(), Some("eth1"));
         assert_eq!(n.foreign_tun("other").as_deref(), Some("Meta"));
     }

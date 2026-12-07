@@ -27,7 +27,9 @@ static CATALOG: RwLock<Option<Catalog>> = RwLock::new(None);
 fn bundle(tag: &str) -> Option<FluentBundle<FluentResource>> {
     let src = FILES.iter().find(|(t, _)| *t == tag)?.1;
     // plural and number rules don't accept the private-use tag, so meow is formatted as zh-Hans
-    let locale: LanguageIdentifier = if tag == "zh-x-meow" { "zh-Hans" } else { tag }.parse().ok()?;
+    let locale: LanguageIdentifier = if tag == "zh-x-meow" { "zh-Hans" } else { tag }
+        .parse()
+        .ok()?;
     let mut b = FluentBundle::new_concurrent(vec![locale]);
     // no bidi isolation marks: they would take cells in the terminal grid
     b.set_use_isolating(false);
@@ -40,7 +42,11 @@ fn chain_for(lang: &str) -> Vec<&'static str> {
     match lang {
         "zh-x-meow" => vec!["zh-x-meow", "zh-Hans", "en"],
         "en" => vec!["en"],
-        l => FILES.iter().find(|(t, _)| *t == l).map(|(t, _)| vec![*t, "en"]).unwrap_or_else(|| vec!["en"]),
+        l => FILES
+            .iter()
+            .find(|(t, _)| *t == l)
+            .map(|(t, _)| vec![*t, "en"])
+            .unwrap_or_else(|| vec!["en"]),
     }
 }
 
@@ -48,12 +54,19 @@ fn chain_for(lang: &str) -> Vec<&'static str> {
 pub fn set_language(lang: &str) {
     let chain = chain_for(lang).into_iter().filter_map(bundle).collect();
     if let Ok(mut c) = CATALOG.write() {
-        *c = Some(Catalog { lang: lang.to_string(), chain });
+        *c = Some(Catalog {
+            lang: lang.to_string(),
+            chain,
+        });
     }
 }
 
 pub fn language() -> String {
-    CATALOG.read().ok().and_then(|c| c.as_ref().map(|c| c.lang.clone())).unwrap_or_else(|| "en".into())
+    CATALOG
+        .read()
+        .ok()
+        .and_then(|c| c.as_ref().map(|c| c.lang.clone()))
+        .unwrap_or_else(|| "en".into())
 }
 
 fn format(id: &str, args: Option<&FluentArgs>) -> Option<String> {
@@ -144,7 +157,9 @@ pub fn english_ids() -> Vec<String> {
         .lines()
         .filter_map(|l| {
             let (id, _) = l.split_once(" =")?;
-            (id.chars().next()?.is_ascii_lowercase() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then(|| id.to_string())
+            (id.chars().next()?.is_ascii_lowercase()
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .then(|| id.to_string())
         })
         .collect()
 }
