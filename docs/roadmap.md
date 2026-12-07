@@ -27,17 +27,14 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
 - **Toasts are only for other cores (decided 2026-12-04).** A toast shows a warning or information about another mihomo/Clash core, or the result of `f`.
   - General events show no toast. That includes TUN on or off, mode changes, node selection, settings saved, profiles updated, and the core started or stopped. Their result is already visible in the header, the cards and the lists.
   - The other-core toast carries no general-event prefix: `T` with a Windows TUN running shows only the double-proxy warning, not `tun on · …`.
-  - Kept for now: an error for an action that was refused or failed, such as `that is not a URL` or `switch to another profile before deleting this one`, so a key never seems to do nothing. Open: whether these move elsewhere too.
+  - Errors keep their toasts (decided 2026-12-08): an action that was refused or failed, such as `that is not a URL` or `switch to another profile before deleting this one`, still says why, so a key never seems to do nothing.
   - In the app, `App::toast` calls for general events are removed as part of this item.
 - **Port conflicts: warn, and `f` moves clashtop to free ports in one key.**
   - The mixed port and the controller each move to the next free port, for example 7890 → 7891 and 9090 → 9091.
   - clashtop saves `settings.toml`, regenerates the config and `proxy.env`, and starts the core if the conflict had blocked it.
   - The toast names the new ports and says to `source proxy.env` again in open shells.
   - There is no confirm step: the change is shown, and reversible in settings.
-- **Detail about the other core: two versions drafted, to choose between in the mockup.** Its Warning menu switches between them; this is still open.
-  - Detailed: the program name, where it runs and its ports or pid. Tag `windows ! Clash Verge · TUN`, toast `Clash Verge on Windows · TUN on · …`.
-  - Short: tag `other ! another core running`, toast `another core is running · …`.
-  - Both state the outcome.
+- **Detail about the other core: detailed wording (decided 2026-12-08).** The warning names the program, where it runs, and its ports or pid. Tag `windows ! Clash Verge · TUN`, toast `Clash Verge on Windows · TUN on · …`, followed by the outcome. The short version (`another core is running`) was drafted and dropped.
 - **The current `external` behaviour is replaced, not kept behind a setting.**
 
 **What the warnings say may happen:**
@@ -49,26 +46,36 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
 | Another mihomo in WSL | `wsl ! mihomo · pid 977` | clashtop won't stop or change it; if it turns on TUN or takes clashtop's ports, traffic may go through two proxies |
 | Windows core, no TUN, ports not shared (NAT, or different ports) | `windows Clash Verge · ok` (dim) | no conflict with clashtop's core; in mirrored mode, apps set to its port reach it, not clashtop |
 
-**The mockup** shows all of this. Pick a case in its Other core menu, switch Warning between detailed and short, and try `s`, `f`, `T` and `w`. Its 100 × 30 size shows the narrowest core card.
+**The mockup** shows all of this. Pick a case in its Other core menu and try `s`, `f`, `T` and `w`. Its 100 × 30 size shows the narrowest core card.
 
 ## 2. Releases: CI builds and a release schema
 
 **Why second:** every later item needs testing on real machines, and today a test build means someone builds it by hand. Automated builds make every later fix one tag away from the people testing it.
 
-Proposed, not yet decided:
+Decided 2026-12-08 unless marked as proposed:
 
 - **Versioning: SemVer, staying on 0.x until the config files are stable.** While on 0.x, a minor version (0.2.0) adds features or changes settings.toml, profiles.json or the config layers; a patch version (0.2.1) only fixes bugs. 1.0 means the file formats are kept compatible from then on.
-- **Release on every version tag, minor or patch.** Pushing a tag `vX.Y.Z` runs a release workflow; nothing is released from an untagged commit. Patch releases matter as much as minor ones: the paste fix (`07c5234`) is exactly what a tester needs without waiting for the next feature release.
+- **Releases are published for minor and major versions only.**
+  - Pushing a tag `vX.Y.0` runs the release workflow. Nothing is released from an untagged commit.
+  - Patch versions don't get a published release. A fix reaches testers sooner through the builds kept for every push to `main` (below), and reaches everyone in the next minor release.
+- **Platforms: Linux and macOS.**
+  - Linux: static musl binaries for `x86_64` and `aarch64`. Static builds run on any distro, including older WSL images.
+  - macOS: `x86_64` (Intel) and `aarch64` (Apple Silicon), built on GitHub's macOS runners.
+  - `armv7` is not built for now.
 - **What a release contains:**
-  - Static musl binaries for `x86_64` and `aarch64` Linux, as `clashtop-vX.Y.Z-<arch>-linux.tar.gz` with the binary, README and LICENSE. Static builds run on any distro, including older WSL images.
+  - One archive per platform, `clashtop-vX.Y.Z-<arch>-<linux|macos>.tar.gz`, with the binary, README and LICENSE.
   - A `SHA256SUMS` file for the archives.
   - Release notes generated from the scoped commit subjects since the previous tag, grouped by scope, then edited by hand where needed.
 - **Checks before building:** the tag must match `version` in `Cargo.toml`, and the existing CI (tests, clippy, locale checks) must pass on the tagged commit.
 - **Builds between releases:** every push to `main` also builds the binaries and keeps them as workflow artifacts for a few days. They are for testing a fix before it is tagged, not a release channel.
+- **Proposed: what macOS needs before its first release.** clashtop's platform code is Linux-only today, so a macOS build must first compile and then behave sensibly:
+  - Compile: Linux-only code (`/proc`, `getifaddrs` details, capabilities, `wslinfo`) behind `cfg(target_os)`.
+  - Core: download mihomo's `darwin-amd64` or `darwin-arm64` release. Run it as a background process with a pid file; a launchd agent can replace that later, as systemd does on Linux.
+  - TUN: needs root on macOS, since there are no file capabilities. The setcap popup becomes an explanation of running the core with `sudo`.
+  - Network card: interface, address, gateway and DNS from macOS's own tools (`route`, `scutil`), and the system proxy (`networksetup`) in place of GNOME's.
+  - Checked on a real Mac before it ships.
 - **Version string:** `clashtop --version` should include the commit (`0.2.0 (442e38e)`) so a bug report says exactly which build it came from.
 - **Later:** a `.deb`, an AUR package and an install script can come once releases are routine.
-
-Open: whether to also build `armv7` (older Raspberry Pi) and macOS. mihomo publishes both; clashtop's platform code is Linux-only for now.
 
 ## 3. Mouse clicks
 
