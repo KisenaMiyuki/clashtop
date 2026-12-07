@@ -4,7 +4,11 @@ Requests and planned work after the MVP, in the order they should be done. Each 
 
 Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). Item 1 added 2026-12-03.
 
+**Status:** item 1 is built (2026-12-07). Item 2 is next.
+
 ## 1. Only the tracked core: warn about other cores, never control them
+
+**Built 2026-12-07.** How it was built, and the small choices made along the way, are in the [implementation notes](implementation-notes.md#mvp-status) under "Whose core", "Other cores, as built" and "Toasts".
 
 **Why first:** it replaces behaviour that is wrong today. clashtop treats whatever answers on `controller.address` as its core, so with a Windows client in mirrored mode it shows that client's data, and `T`, mode and node changes act on a core clashtop doesn't own. Known bugs that come from this: `T` on such a core shows the setcap popup for the wrong process (or, as root, switches the other core's TUN on); switching profile or changing ports fails, because the other core is sent a WSL path it can't load; the core card shows the local pid and caps for a core that isn't local.
 

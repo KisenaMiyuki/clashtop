@@ -39,6 +39,8 @@ mihomo keeps running after you quit clashtop with `q`. It runs as the `clashtop-
 | `m` | anywhere | Mode: rule, global or direct |
 | `T` | anywhere | TUN on or off |
 | `s` | anywhere | Start or stop mihomo (stopping asks first) |
+| `w` | anywhere | Show the warning about another mihomo or Clash core again |
+| `f` | anywhere | Move clashtop to free ports when another core holds them |
 | `o` `,` `F2` | anywhere | Settings |
 | `O` | anywhere | Settings, at the theme |
 | `?` | anywhere | Help |
@@ -49,6 +51,12 @@ mihomo keeps running after you quit clashtop with `q`. It runs as the `clashtop-
 | `d` `D` `space` `←→` `/` | Connections | Close one, close all, pause, sort, filter |
 | `l` `space` `/` `c` `G` | Logs | Level, pause, search, clear, follow |
 | `e` `u` `U` `/` | Rules | Edit custom rules, update rule providers, filter |
+
+## Other cores
+
+clashtop controls only its own core: the `clashtop-mihomo` service, or the process it started and recorded in its pid file. It talks to the API only while that process owns the controller's port, so a Windows client sharing localhost in mirrored WSL, or a mihomo started by hand, is never read from or changed.
+
+Other mihomo and Clash cores are found from the outside: processes inside WSL, and on Windows through `tasklist.exe`, `netstat.exe` and `ipconfig.exe`. The core card shows the one that matters most, such as `windows ! Clash Verge · TUN`, and a toast says what it may cause. `w` shows that again. If another core holds clashtop's ports, `f` moves clashtop to the next free ones, saves them, rewrites `proxy.env` (run `source` again in open shells) and starts the core.
 
 ## TUN
 
@@ -99,7 +107,7 @@ python3 tools/missing_ids.py     # message ids the code uses that English lacks
 
 | Path | Contents |
 | --- | --- |
-| [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: controlling only the tracked core, releases, mouse clicks, card widths, subscription details and quick actions, more themes |
+| [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: releases, mouse clicks, card widths, subscription details and quick actions, more themes |
 | [`docs/implementation-notes.md`](docs/implementation-notes.md) | Every design decision and pitfall: rendering, the config layers, TUN, platforms, settings, languages, core distribution, MVP status |
 | [`docs/mockup/index.html`](docs/mockup/index.html) | Interactive mockup of the full design, drawn cell by cell. Open it in a browser |
 | `src/` | The app: `api.rs` (mihomo's REST API), `core.rs` (running and downloading mihomo), `confgen.rs` (config layers), `settings.rs` (settings.toml), `ui/` (screens) |
