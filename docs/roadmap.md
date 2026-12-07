@@ -58,16 +58,20 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
 
 Decided 2026-12-08 unless marked as proposed:
 
-- **Versioning: SemVer, staying on 0.x until the config files are stable.** While on 0.x, a minor version (0.2.0) adds features or changes settings.toml, profiles.json or the config layers; a patch version (0.2.1) only fixes bugs. 1.0 means the file formats are kept compatible from then on.
-- **Releases are published for minor and major versions only.**
-  - Pushing a tag `vX.Y.0` runs the release workflow. Nothing is released from an untagged commit.
-  - Patch versions don't get a published release. A fix reaches testers sooner through the builds kept for every push to `main` (below), and reaches everyone in the next minor release.
+- **Versioning: CalVer, `YY.M.MINOR` (changed 2026-12-07 from SemVer).**
+  - `YY` is the two-digit year and `M` the month with no leading zero. Cargo only accepts SemVer syntax, which forbids leading zeros: `26.1.0` is valid, `26.01.0` is rejected.
+  - `MINOR` counts releases within the month, starting at 0 each month. The first release in December 2026 is `26.12.0`; the next one that month is `26.12.1`, and the first in January is `27.1.0`.
+  - The same form is used everywhere: `version` in `Cargo.toml`, tags (`v26.12.0`), archive names and `clashtop --version`. Nothing converts between forms.
+  - The version no longer says whether settings.toml, profiles.json or the config layers changed, so the release notes must say so whenever they do.
+- **Every tagged version is published as a release.**
+  - Pushing a tag `vYY.M.MINOR` runs the release workflow. Nothing is released from an untagged commit.
+  - A fix reaches testers before the next tag through the builds kept for every push to `main` (below).
 - **Platforms: Linux and macOS.**
   - Linux: static musl binaries for `x86_64` and `aarch64`. Static builds run on any distro, including older WSL images.
   - macOS: `x86_64` (Intel) and `aarch64` (Apple Silicon), built on GitHub's macOS runners.
   - `armv7` is not built for now.
 - **What a release contains:**
-  - One archive per platform, `clashtop-vX.Y.Z-<arch>-<linux|macos>.tar.gz`, with the binary, README and LICENSE.
+  - One archive per platform, `clashtop-vYY.M.MINOR-<arch>-<linux|macos>.tar.gz`, with the binary, README and LICENSE.
   - A `SHA256SUMS` file for the archives.
   - Release notes generated from the scoped commit subjects since the previous tag, grouped by scope, then edited by hand where needed.
 - **Checks before building:** the tag must match `version` in `Cargo.toml`, and the existing CI (tests, clippy, locale checks) must pass on the tagged commit.
@@ -78,7 +82,7 @@ Decided 2026-12-08 unless marked as proposed:
   - TUN: needs root on macOS, since there are no file capabilities. The setcap popup becomes an explanation of running the core with `sudo`.
   - Network card: interface, address, gateway and DNS from macOS's own tools (`route`, `scutil`), and the system proxy (`networksetup`) in place of GNOME's.
   - Checked on a real Mac before it ships.
-- **Version string:** `clashtop --version` should include the commit (`0.2.0 (442e38e)`) so a bug report says exactly which build it came from.
+- **Version string:** `clashtop --version` should include the commit (`26.12.0 (442e38e)`) so a bug report says exactly which build it came from.
 - **Later:** a `.deb`, an AUR package and an install script can come once releases are routine.
 
 ## 3. Mouse clicks
