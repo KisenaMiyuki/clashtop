@@ -609,6 +609,9 @@ update-to = 升至 { $version }
 update-is-latest = { $version } 已最新
 update-confirm = 升 clashtop 至 { $version } 乎?
 updated-from = clashtop 已自 { $from } 升至 { $to }
+update-tun-turned-off = TUN 已閉
+update-grant-again = 新 mihomo 須復授權，按 T 授之
+update-grant-for-tun = 新 mihomo 用 TUN 前須復授權，按 T 授之
 core-path-missing = core.path { $path } 無此檔
 
 ## Added with the first implementation

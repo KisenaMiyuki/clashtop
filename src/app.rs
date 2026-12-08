@@ -153,8 +153,7 @@ pub struct UpdateInfo {
 #[derive(Debug, Clone)]
 pub struct AfterUpdate {
     pub from: String,
-    /// The update replaced the bundled mihomo, whose file has lost its capabilities.
-    pub core_replaced: bool,
+    pub note: crate::update::CapNote,
 }
 
 #[derive(Debug, Default)]
@@ -249,8 +248,10 @@ pub enum Msg {
     /// TUN preflight came back: Ok(true) can switch, Ok(false) needs the capability.
     TunPreflight(Result<bool, String>),
     TunApplied(bool, Result<bool, String>),
-    /// An in-app update finished: clashtop relaunches on Ok.
+    /// An in-app update's files are in place, or it failed.
     Updated(Result<crate::update::Installed, String>),
+    /// The core has restarted on the new files: relaunch clashtop.
+    Relaunch(crate::update::Installed),
     CoreActed,
     Net(Box<NetInfo>),
     /// Other cores found in one place; replaces that place's list.
@@ -797,6 +798,7 @@ impl App {
             Msg::TunPreflight(r) => self.on_tun_preflight(r),
             Msg::TunApplied(want, r) => self.on_tun_applied(want, r),
             Msg::Updated(r) => crate::actions::on_updated(self, r),
+            Msg::Relaunch(i) => self.relaunch = Some(i),
             Msg::Net(n) => self.net = *n,
             Msg::Others(place, found) => self.on_others(place, found),
             Msg::CoreActed => {

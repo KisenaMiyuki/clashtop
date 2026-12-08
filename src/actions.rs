@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::app::{AfterEdit, App, Confirm, External, Msg, Pending, Popup, Screen};
-use crate::core::{Source, Supervisor};
+use crate::core::Supervisor;
 use crate::i18n::{t, tf};
 use crate::live::short_err;
 use crate::others::Risk;
@@ -553,7 +553,7 @@ pub fn update_clashtop(app: &mut App) {
         app.toast(t("update-packaged"), true);
         return;
     }
-    if app.is_busy("update") || app.is_busy("latest") {
+    if app.is_busy("update") || app.is_busy("relaunch") || app.is_busy("latest") {
         return;
     }
     match app.update.latest.clone() {
@@ -573,32 +573,20 @@ pub fn update_clashtop(app: &mut App) {
     }
 }
 
-/// Downloads and installs a release over this install, restarts the core
-/// when the update replaced the one it runs, then has clashtop relaunch.
+/// Downloads and installs a release over this install; [`on_updated`]
+/// takes it from there.
 fn install_update(app: &mut App, rel: crate::update::Release) {
     if app.is_busy("update") {
         return;
     }
     let tx = app.tx.clone();
-    let paths = app.paths.clone();
-    let sup = app.core.sup;
-    let running = app.core.status.running;
-    let bin = app.core.bin.clone();
     spawn_busy(app, "update", async move {
         let r = async {
             let dir = crate::update::install_dir()?;
             let data = crate::update::download(&rel).await?;
             let tag = rel.tag.clone();
-            let d2 = dir.clone();
-            let i = tokio::task::spawn_blocking(move || crate::update::install(&data, &tag, &d2))
+            let i = tokio::task::spawn_blocking(move || crate::update::install(&data, &tag, &dir))
                 .await??;
-            // the new mihomo takes over only once the core restarts
-            let ours = bin.is_some_and(|b| b.path == dir.join("mihomo"));
-            if i.core.is_some() && running && ours {
-                let bin = dir.join("mihomo");
-                tokio::task::spawn_blocking(move || crate::core::restart(sup, &bin, &paths))
-                    .await??;
-            }
             Ok::<_, anyhow::Error>(i)
         }
         .await
@@ -607,34 +595,56 @@ fn install_update(app: &mut App, rel: crate::update::Release) {
     });
 }
 
+/// The new files are in place. The new mihomo file has no capabilities, so
+/// TUN is turned off (and saved off) before the core restarts on it: nothing
+/// fails, and the new clashtop says in one toast what to do. Then the core
+/// restarts if it runs the bundled mihomo, and clashtop relaunches.
 pub fn on_updated(app: &mut App, r: Result<crate::update::Installed, String>) {
-    match r {
-        Ok(i) => app.relaunch = Some(i),
-        Err(e) => app.toast(e, true),
+    let mut i = match r {
+        Ok(i) => i,
+        Err(e) => return app.toast(e, true),
+    };
+    let bin = i.dir.join("mihomo");
+    let ours = app.core.bin.as_ref().is_some_and(|b| b.path == bin);
+    let had_caps = app.core.cap_file == Some(true) || app.core.cap_proc == Some(true);
+    i.note = crate::update::CapNote::decide(i.core.is_some(), ours, app.settings.v.tun, had_caps);
+    if i.note == crate::update::CapNote::TunOff {
+        app.settings_set_quiet("tun", "false");
+        app.regenerate(false);
     }
+    if !(i.core.is_some() && ours && app.core.status.running) {
+        app.relaunch = Some(i);
+        return;
+    }
+    let (sup, paths) = (app.core.sup, app.paths.clone());
+    let tx = app.tx.clone();
+    spawn_busy(app, "relaunch", async move {
+        // the new files are in place whether or not the restart works; the new
+        // clashtop shows the core's state either way
+        let _ = tokio::task::spawn_blocking(move || crate::core::restart(sup, &bin, &paths)).await;
+        let _ = tx.send(Msg::Relaunch(i));
+    });
 }
 
-/// In the new clashtop, right after an update: say so, and ask for the
-/// capability again if TUN is on, because the new mihomo file lacks it.
+/// In the new clashtop, right after an update: one neutral toast with the
+/// result and, when TUN needs the capability again, how to grant it.
 pub fn after_update(app: &mut App, a: crate::app::AfterUpdate) {
-    app.toast(
-        tf(
-            "updated-from",
-            &[
-                ("from", (&format!("v{}", a.from)).into()),
-                ("to", (&format!("v{}", crate::update::CURRENT)).into()),
-            ],
-        ),
-        false,
-    );
-    let bundled = app
-        .core
-        .bin
-        .as_ref()
-        .is_some_and(|b| b.source == Source::Bundled);
-    if a.core_replaced && bundled && app.settings.v.tun && !crate::core::is_root() {
-        app.popup = Some(Popup::Cap);
+    let mut parts = vec![tf(
+        "updated-from",
+        &[
+            ("from", (&format!("v{}", a.from)).into()),
+            ("to", (&format!("v{}", crate::update::CURRENT)).into()),
+        ],
+    )];
+    match a.note {
+        crate::update::CapNote::TunOff => {
+            parts.push(t("update-tun-turned-off"));
+            parts.push(t("update-grant-again"));
+        }
+        crate::update::CapNote::Grant => parts.push(t("update-grant-for-tun")),
+        crate::update::CapNote::None => {}
     }
+    app.toast(parts.join(" · "), false);
 }
 
 // ───────────── connections ─────────────

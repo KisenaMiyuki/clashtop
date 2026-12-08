@@ -51,7 +51,7 @@ When the capability is missing:
 
 - **Show a popup with the fix**, not a silent failure: `sudo setcap cap_net_admin,cap_net_bind_service+ep <core path>`. To run it, leave the TUI's full-screen view for the sudo prompt, the same way `$EDITOR` is launched.
 - **Restart the core after `setcap`.** File capabilities apply only when the process starts.
-- **Re-check after every update.** An update replaces the bundled mihomo, which drops its file capabilities, so TUN quietly fails after the next restart. Decided: if TUN was on, the new clashtop shows the capability popup right after the update, and one key runs setcap, leaving the TUI briefly for the sudo password. Nothing runs with sudo unless the user agrees.
+- **Re-check after every update.** An update replaces the bundled mihomo, which drops its file capabilities, so TUN quietly fails after the next restart. Decided: if TUN was on, the update turns it off before the core restarts, and the new clashtop says so in a neutral toast that points at `T`; `T` opens the capability popup, and one key there runs setcap, leaving the TUI briefly for the sudo password. Nothing runs with sudo unless the user agrees.
 - **Header states:** `●` on, a spinner while switching, `✗` wanted but failed, `○` off.
 - **Turning TUN off leaves `proxy.env` alone.** Apps that read `http_proxy` keep working through the mixed port.
 
@@ -321,7 +321,12 @@ With none of these, `s` shows a toast saying where to put mihomo, and downloads 
 4. **Unpack** into a staging folder inside the install folder (same file system, so renames work), taking only the files directly in the archive's folder.
 5. **Test-run** the new `clashtop --version`, which must print the release's version, and `mihomo -v`. Nothing in the install changes before both pass.
 6. **Swap** each file by rename: mihomo first, clashtop last, each old file moved aside first so a failure puts back what was already replaced. Only files the install already has are replaced (clashtop always), so a clashtop copied somewhere on its own doesn't gain a mihomo or a README.
-7. **Restart the core** if it runs the bundled mihomo, then **relaunch**: the TUI restores the terminal and `exec`s the new clashtop with `--after-update FROM CORE`. The new process shows `updated clashtop vFROM → vTO`, and, if the update replaced the bundled mihomo while TUN is on, the capability popup, because the new file has no file capabilities.
+7. **Turn TUN off, restart the core and relaunch (decided 2026-12-08).** The new mihomo file has no file capabilities. So if TUN was on, clashtop turns it off and saves `tun = false` before the core restarts on the new file, and nothing fails: no TUN error popup, no red toast. The core restarts if it runs the bundled mihomo; then the TUI restores the terminal and `exec`s the new clashtop with `--after-update FROM NOTE`. The new process shows one neutral toast with the result, the only toast that isn't about another core:
+   - `updated clashtop vFROM → vTO`, always;
+   - `· TUN turned off · the new mihomo needs the capability again, T grants it`, when TUN was on;
+   - `· the new mihomo needs the capability again for TUN, T grants it`, when TUN was off but the old file had the capability.
+
+   Nothing is said about capabilities when the update didn't replace the core in use, or the core runs as root. `T` then opens the usual capability popup. `clashtop update` does the same and prints the setcap command.
 
 - **A read-only install folder** (a package in `/usr/bin`, a system-wide `/opt`) fails at step 4 with `can't write to <folder>` and a hint to update the way clashtop was installed.
 - **Packaged builds** turn the update off at build time: `cargo build --no-default-features` leaves out the `self-update` feature. The button then reads `[ package manager ]`.

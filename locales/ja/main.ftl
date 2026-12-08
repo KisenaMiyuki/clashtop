@@ -609,6 +609,9 @@ update-to = { $version } に更新
 update-is-latest = { $version } が最新です
 update-confirm = clashtop を { $version } に更新しますか?
 updated-from = clashtop を { $from } → { $to } に更新しました
+update-tun-turned-off = TUN をオフにしました
+update-grant-again = 新しい mihomo には権限の再付与が必要です。T で付与
+update-grant-for-tun = 新しい mihomo で TUN を使うには権限の再付与が必要です。T で付与
 core-path-missing = core.path { $path } が存在しません
 
 ## Added with the first implementation

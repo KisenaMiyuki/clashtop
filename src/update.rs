@@ -73,6 +73,48 @@ impl Release {
     }
 }
 
+/// What the message after an update says about TUN. The new mihomo file
+/// has no file capabilities, so TUN can't work until they are granted again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapNote {
+    /// Nothing to say: the core wasn't replaced, isn't the one in use, runs as root, or never had them.
+    None,
+    /// TUN was on: it is turned off (and saved off) before the core restarts, so nothing fails.
+    TunOff,
+    /// TUN was off but the old file had the capability: TUN will need it again.
+    Grant,
+}
+
+impl CapNote {
+    /// From what was true before the update.
+    pub fn decide(core_replaced: bool, core_in_use: bool, tun: bool, had_caps: bool) -> CapNote {
+        if !core_replaced || !core_in_use || crate::core::is_root() {
+            CapNote::None
+        } else if tun {
+            CapNote::TunOff
+        } else if had_caps {
+            CapNote::Grant
+        } else {
+            CapNote::None
+        }
+    }
+
+    const ALL: [CapNote; 3] = [CapNote::None, CapNote::TunOff, CapNote::Grant];
+    const ARGS: [&'static str; 3] = ["none", "tun-off", "grant"];
+
+    /// How the old clashtop passes it to the new one.
+    pub fn arg(self) -> &'static str {
+        Self::ARGS[self as usize]
+    }
+
+    pub fn from_arg(s: &str) -> CapNote {
+        Self::ARGS
+            .iter()
+            .position(|a| *a == s)
+            .map_or(CapNote::None, |i| Self::ALL[i])
+    }
+}
+
 /// What an update replaced.
 #[derive(Debug, Clone)]
 pub struct Installed {
@@ -83,6 +125,8 @@ pub struct Installed {
     pub dir: PathBuf,
     /// The new mihomo's version, when the update replaced the bundled mihomo.
     pub core: Option<String>,
+    /// Set by the caller, from what was true before the update.
+    pub note: CapNote,
 }
 
 fn http() -> Result<reqwest::Client> {
@@ -348,6 +392,7 @@ fn install_in(archive: &[u8], tag: &str, dir: &Path, stage: &Path) -> Result<Ins
         to: want.to_string(),
         dir: dir.to_path_buf(),
         core,
+        note: CapNote::None,
     })
 }
 
@@ -401,6 +446,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn cap_note_round_trips() {
+        for n in [CapNote::None, CapNote::TunOff, CapNote::Grant] {
+            assert_eq!(CapNote::from_arg(n.arg()), n);
+        }
+        if !crate::core::is_root() {
+            assert_eq!(CapNote::decide(true, true, true, false), CapNote::TunOff);
+            assert_eq!(CapNote::decide(true, true, false, true), CapNote::Grant);
+            assert_eq!(CapNote::decide(true, true, false, false), CapNote::None);
+        }
+        assert_eq!(CapNote::decide(false, true, true, true), CapNote::None);
+        assert_eq!(CapNote::decide(true, false, true, true), CapNote::None);
     }
 
     // one test, so no other test thread forks while a script is still open for writing

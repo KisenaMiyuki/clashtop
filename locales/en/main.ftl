@@ -642,6 +642,9 @@ update-to = update to { $version }
 update-is-latest = { $version } is the latest release
 update-confirm = Update clashtop to { $version }?
 updated-from = updated clashtop { $from } → { $to }
+update-tun-turned-off = TUN turned off
+update-grant-again = the new mihomo needs the capability again, T grants it
+update-grant-for-tun = the new mihomo needs the capability again for TUN, T grants it
 core-path-missing = core.path { $path } doesn't exist
 
 ## Added with the first implementation

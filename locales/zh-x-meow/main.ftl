@@ -609,6 +609,9 @@ update-to = 换新到 { $version }
 update-is-latest = { $version } 已经是最新的了喵
 update-confirm = 把 clashtop 换新到 { $version } 吗?
 updated-from = clashtop 已从 { $from } 换新到 { $to } 喵
+update-tun-turned-off = TUN 关掉了
+update-grant-again = 新主子要重新给爪权，按 T 给它喵
+update-grant-for-tun = 新主子用 TUN 之前要重新给爪权，按 T 给它喵
 core-path-missing = core.path { $path } 那里没有猫主子
 
 ## Added with the first implementation

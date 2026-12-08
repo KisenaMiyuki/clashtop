@@ -27,7 +27,7 @@ clashtop never downloads or upgrades mihomo by itself. A newer mihomo comes with
 
 ### Updating
 
-The **updates** button in settings (`o`, general section), or `clashtop update`, installs the latest clashtop release over this one. It checks clashtop's GitHub releases, downloads the archive for your machine, verifies its SHA-256, test-runs the new `clashtop` and `mihomo`, and swaps each file in by rename. Then it restarts the core and reopens clashtop on the new version. It replaces only files the install already has, so a `clashtop` you copied on its own stays on its own. The install folder must be writable by you; if it isn't, update the way you installed it, or extract the new archive over it yourself. `core.download_mirror` in `settings.toml` sets a URL prefix for downloads, for networks where GitHub is hard to reach.
+The **updates** button in settings (`o`, general section), or `clashtop update`, installs the latest clashtop release over this one. It checks clashtop's GitHub releases, downloads the archive for your machine, verifies its SHA-256, test-runs the new `clashtop` and `mihomo`, and swaps each file in by rename. Then it restarts the core and reopens clashtop on the new version, with one toast giving the result. If TUN was on, it is turned off first, because the new mihomo file needs the capability again (`T` grants it). It replaces only files the install already has, so a `clashtop` you copied on its own stays on its own. The install folder must be writable by you; if it isn't, update the way you installed it, or extract the new archive over it yourself. `core.download_mirror` in `settings.toml` sets a URL prefix for downloads, for networks where GitHub is hard to reach.
 
 ### Building from source
 
@@ -87,7 +87,7 @@ Other mihomo and Clash cores are found from the outside: processes inside WSL, a
 sudo setcap cap_net_admin,cap_net_bind_service+ep ~/apps/clashtop-v26.12.0-x86_64-linux/mihomo
 ```
 
-An update replaces the file and drops the capability, so clashtop asks again after an update.
+An update replaces the file, which drops the capability. So the update turns TUN off before the core restarts, and its toast says to press `T` to grant the capability again.
 
 ## Files
 

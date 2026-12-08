@@ -85,7 +85,7 @@ fn action_label(app: &App) -> String {
     if !crate::update::enabled() {
         return t("package-manager");
     }
-    if app.is_busy("update") {
+    if app.is_busy("update") || app.is_busy("relaunch") {
         return format!("{} {}", spin(app), t("downloading"));
     }
     match &u.latest {

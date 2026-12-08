@@ -61,11 +61,11 @@ fn main() -> Result<()> {
     match a.as_slice() {
         [] => run_tui(paths, None),
         // the new clashtop after an in-app update, started by the old one
-        ["--after-update", from, core] => run_tui(
+        ["--after-update", from, note] => run_tui(
             paths,
             Some(app::AfterUpdate {
                 from: from.to_string(),
-                core_replaced: *core == "1",
+                note: update::CapNote::from_arg(note),
             }),
         ),
         ["-h" | "--help" | "help"] => {
@@ -129,29 +129,41 @@ fn update_cli(paths: &Paths, check_only: bool) -> Result<()> {
         return Ok(());
     }
     let dir = update::install_dir()?;
+    let mut s = s;
+    let bin = dir.join("mihomo");
+    // what is true before the files change: the old file's capabilities go with it
+    let ours = core::locate(s.v.core_path.as_deref()).is_some_and(|b| b.path == bin);
+    let had_caps = core::file_has_net_admin(&bin) == Some(true);
+    let sup = core::supervisor();
+    let running = core::status(sup, paths, Some(&bin)).running;
     println!("downloading {}", rel.asset);
     let data = rt.block_on(update::download(&rel))?;
     let i = update::install(&data, &rel.tag, &dir)?;
     println!(
-        "updated clashtop {} → {} in {} (sha256 verified)",
+        "updated clashtop v{} → v{} in {} (sha256 verified)",
         i.from,
         i.to,
         dir.display()
     );
-    if let Some(v) = &i.core {
-        println!("mihomo is now {v}");
-        let bin = dir.join("mihomo");
-        let sup = core::supervisor();
-        let st = core::status(sup, paths, Some(&bin));
-        let ours = core::locate(s.v.core_path.as_deref()).is_some_and(|b| b.path == bin);
-        if st.running && ours {
-            core::restart(sup, &bin, paths)?;
-            println!("restarted the core");
-        }
-        if s.v.tun && !core::is_root() {
-            println!("TUN needs the capability again on the new file:");
-            println!("  {}", core::setcap_command(&bin));
-        }
+    let Some(v) = &i.core else {
+        return Ok(());
+    };
+    println!("mihomo is now {v}");
+    let note = update::CapNote::decide(true, ours, s.v.tun, had_caps);
+    if note == update::CapNote::TunOff {
+        // the new file has no capabilities: TUN goes off before the core restarts on it
+        s.set("tun", "false")?;
+        let active = profiles::Index::load(paths).active;
+        confgen::generate(paths, &s.v, active.as_deref())?;
+        println!("turned TUN off");
+    }
+    if running && ours {
+        core::restart(sup, &bin, paths)?;
+        println!("restarted the core");
+    }
+    if note != update::CapNote::None {
+        println!("the new mihomo needs the capability again for TUN:");
+        println!("  {}", core::setcap_command(&bin));
     }
     Ok(())
 }
@@ -208,11 +220,7 @@ fn relaunch(i: &update::Installed) -> Result<()> {
     use std::os::unix::process::CommandExt;
     let exe = i.dir.join("clashtop");
     let err = std::process::Command::new(&exe)
-        .args([
-            "--after-update",
-            &i.from,
-            if i.core.is_some() { "1" } else { "0" },
-        ])
+        .args(["--after-update", &i.from, i.note.arg()])
         .exec();
     Err(err).with_context(|| format!("starting {}", exe.display()))
 }
