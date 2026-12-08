@@ -1,0 +1,66 @@
+name: release
+
+# Pushing a tag vYY.M.MINOR publishes it as a GitHub release: one archive per
+# platform with clashtop and the pinned mihomo, SHA256SUMS, and mihomo's
+# source (it is GPL-3.0). Nothing is released from an untagged commit.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag matches Cargo.toml
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          want="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$tag is not vYY.M.MINOR"; exit 1
+          fi
+          if [[ "$tag" != "$want" ]]; then
+            echo "::error::tag $tag but Cargo.toml says $want"; exit 1
+          fi
+
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [version, ci]
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ github.ref_name }}
+      retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: clashtop-${{ github.ref_name }}-*
+          merge-multiple: true
+          path: dist
+      - name: mihomo's source, for the GPL
+        run: |
+          v=$(python3 tools/mihomo_pin.py version)
+          curl -fsSL --retry 3 -o "dist/mihomo-$v-source.tar.gz" \
+            "https://github.com/MetaCubeX/mihomo/archive/refs/tags/$v.tar.gz"
+          curl -fsSL --retry 3 -o "dist/mihomo-$v-vendor.tar.gz" \
+            "https://github.com/MetaCubeX/mihomo/releases/download/$v/vendor.tar.gz" \
+            || echo "::warning::mihomo $v publishes no vendor.tar.gz; attach its Go dependencies by hand"
+      - run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - run: python3 tools/release_notes.py "$GITHUB_REF_NAME" > notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

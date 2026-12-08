@@ -1,0 +1,48 @@
+name: mihomo-bump
+
+# Checks upstream mihomo every day and opens a pull request that updates
+# packaging/mihomo.toml when a newer release is out. Users get the new core
+# with the next clashtop release.
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" in the
+# repository's Actions settings. A pull request opened with the built-in
+# token doesn't start other workflows, so close and reopen it (or push to
+# it) to run CI.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pin the latest mihomo
+        id: pin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: echo "tag=$(python3 tools/mihomo_pin.py bump)" >> "$GITHUB_OUTPUT"
+      - name: Open a pull request
+        if: steps.pin.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pin.outputs.tag }}
+        run: |
+          branch="mihomo/$TAG"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "packaging: bundle mihomo $TAG"
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "packaging: bundle mihomo $TAG" --body \
+          "Pins mihomo $TAG ([upstream release](https://github.com/MetaCubeX/mihomo/releases/tag/$TAG)) in packaging/mihomo.toml, with the SHA-256 GitHub reports for each file.
+
+          Read upstream's changes before merging. The next clashtop release ships it; a release that only bumps the core is fine."
