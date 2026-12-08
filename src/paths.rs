@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 pub struct Paths {
     /// `~/.config/clashtop`: settings.toml, profiles.toml, overrides/, rules/, themes/, proxy.env
     pub config: PathBuf,
-    /// `~/.local/share/clashtop`: core/, profiles/, run/
+    /// `~/.local/share/clashtop`: profiles/, run/
     pub data: PathBuf,
     /// `~/.local/state/clashtop`: mihomo.pid, mihomo.log
     pub state: PathBuf,
@@ -69,7 +69,9 @@ impl Paths {
     pub fn run_config(&self) -> PathBuf {
         self.run_dir().join("config.yaml")
     }
-    pub fn managed_core(&self) -> PathBuf {
+    /// Where clashtop kept the core it downloaded, before mihomo shipped
+    /// beside clashtop. Only used to recognise a core started from there.
+    pub fn legacy_core(&self) -> PathBuf {
         self.data.join("core").join("mihomo")
     }
     pub fn pid_file(&self) -> PathBuf {

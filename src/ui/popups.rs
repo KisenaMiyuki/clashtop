@@ -296,7 +296,7 @@ pub fn stopped(g: &mut Canvas, app: &App) {
         );
     } else {
         let hint = if app.core.bin.is_none() {
-            t("core-s-downloads")
+            crate::actions::core_missing(app)
         } else {
             t("s-starts-it-again")
         };

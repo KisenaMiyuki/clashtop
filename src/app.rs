@@ -11,7 +11,7 @@ use crate::api::{
     Api, Configs, Connection, LogLine, Proxy, ProxyProvider, Rule, RuleProvider, Snapshot, Traffic,
     Version,
 };
-use crate::core::{Binary, Release, Status, Supervisor};
+use crate::core::{Binary, Status, Supervisor};
 use crate::i18n::t;
 use crate::live::Control;
 use crate::others::{OtherCore, Ours, Place, Risk};
@@ -73,6 +73,8 @@ impl Screen {
 #[derive(Debug, Clone)]
 pub enum Pending {
     StopCore,
+    /// Update clashtop to this release.
+    Update(crate::update::Release),
     CloseAll,
     DeleteProfile(String),
 }
@@ -136,8 +138,22 @@ pub struct CoreInfo {
     pub status: Status,
     pub cap_proc: Option<bool>,
     pub cap_file: Option<bool>,
-    pub latest: Option<Release>,
-    pub latest_err: Option<String>,
+    /// When the binary last changed, so a replaced file's version is read again.
+    pub modified: Option<std::time::SystemTime>,
+}
+
+/// clashtop's own latest release, looked up when the settings window opens.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateInfo {
+    pub latest: Option<crate::update::Release>,
+    pub err: Option<String>,
+}
+
+/// Passed to the clashtop an in-app update started.
+#[derive(Debug, Clone)]
+pub struct AfterUpdate {
+    pub from: String,
+    pub note: crate::update::CapNote,
 }
 
 #[derive(Debug, Default)]
@@ -221,7 +237,7 @@ pub enum Msg {
     Toast(String, bool),
     Done(String),
     Core(Box<CoreInfo>),
-    Latest(Result<Release, String>),
+    Latest(Result<crate::update::Release, String>),
     GroupTested(String),
     /// A profile download finished: (name, the URL when it is a new profile, result).
     Fetched(
@@ -232,7 +248,10 @@ pub enum Msg {
     /// TUN preflight came back: Ok(true) can switch, Ok(false) needs the capability.
     TunPreflight(Result<bool, String>),
     TunApplied(bool, Result<bool, String>),
-    Upgraded(Result<String, String>),
+    /// An in-app update's files are in place, or it failed.
+    Updated(Result<crate::update::Installed, String>),
+    /// The core has restarted on the new files: relaunch clashtop.
+    Relaunch(crate::update::Installed),
     CoreActed,
     Net(Box<NetInfo>),
     /// Other cores found in one place; replaces that place's list.
@@ -293,6 +312,9 @@ pub struct App {
     pub busy: HashSet<String>,
 
     pub core: CoreInfo,
+    pub update: UpdateInfo,
+    /// Set once an update is installed: the event loop exits and starts the new clashtop.
+    pub relaunch: Option<crate::update::Installed>,
     pub platform: Kind,
     pub net: NetInfo,
     pub profiles: Index,
@@ -334,7 +356,7 @@ impl App {
         let platform = crate::platform::detect(&settings.v.platform);
         let net = crate::platform::gather(platform);
         let profiles = Index::load(&paths);
-        let bin = crate::core::locate(&paths, settings.v.core_path.as_deref());
+        let bin = crate::core::locate(settings.v.core_path.as_deref());
         let core = CoreInfo {
             version: None,
             bin,
@@ -342,8 +364,7 @@ impl App {
             status: Status::default(),
             cap_proc: None,
             cap_file: None,
-            latest: None,
-            latest_err: None,
+            modified: None,
         };
         let mut app = App {
             paths,
@@ -392,6 +413,8 @@ impl App {
             st: StState::default(),
             busy: HashSet::new(),
             core,
+            update: UpdateInfo::default(),
+            relaunch: None,
             platform,
             net,
             profiles,
@@ -756,18 +779,14 @@ impl App {
             }
             Msg::Core(c) => {
                 self.ctl.set_tracked(c.status.pid);
-                let latest = self.core.latest.take();
-                let latest_err = self.core.latest_err.take();
                 self.core = *c;
-                self.core.latest = self.core.latest.take().or(latest);
-                self.core.latest_err = self.core.latest_err.take().or(latest_err);
             }
             Msg::Latest(r) => match r {
                 Ok(rel) => {
-                    self.core.latest = Some(rel);
-                    self.core.latest_err = None;
+                    self.update.latest = Some(rel);
+                    self.update.err = None;
                 }
-                Err(e) => self.core.latest_err = Some(e),
+                Err(e) => self.update.err = Some(e),
             },
             Msg::GroupTested(g) => {
                 if self.px.testing.as_deref() == Some(g.as_str()) {
@@ -778,7 +797,8 @@ impl App {
             Msg::Fetched(name, new, r) => self.on_fetched(name, new, r),
             Msg::TunPreflight(r) => self.on_tun_preflight(r),
             Msg::TunApplied(want, r) => self.on_tun_applied(want, r),
-            Msg::Upgraded(r) => self.on_upgraded(r),
+            Msg::Updated(r) => crate::actions::on_updated(self, r),
+            Msg::Relaunch(i) => self.relaunch = Some(i),
             Msg::Net(n) => self.net = *n,
             Msg::Others(place, found) => self.on_others(place, found),
             Msg::CoreActed => {
@@ -919,20 +939,32 @@ impl App {
         let core_path = self.settings.v.core_path.clone();
         let platform = self.platform;
         let tx = self.tx.clone();
-        let known_version = self.core.bin.clone().zip(self.core.version.clone());
+        let known = (
+            self.core.bin.clone(),
+            self.core.version.clone(),
+            self.core.modified,
+        );
         tokio::task::spawn_blocking(move || {
-            let bin = crate::core::locate(&paths, core_path.as_deref());
-            let version = match (&bin, known_version) {
-                (Some(b), Some((kb, v)))
-                    if kb.path == b.path && !b.path.with_extension("new").exists() =>
-                {
+            let bin = crate::core::locate(core_path.as_deref());
+            let modified = bin
+                .as_ref()
+                .and_then(|b| std::fs::metadata(&b.path).ok()?.modified().ok());
+            let version = match (&bin, known) {
+                // `mihomo -v` once per file, not every few seconds
+                (Some(b), (Some(kb), Some(v), km)) if kb.path == b.path && km == modified => {
                     Some(v)
                 }
                 (Some(b), _) => crate::core::binary_version(&b.path),
                 _ => None,
             };
             let sup = crate::core::supervisor();
-            let status = crate::core::status(sup, &paths, bin.as_ref().map(|b| b.path.as_path()));
+            // with the file gone, a core started from it still counts as running
+            let bundled = crate::core::bundled_path();
+            let track = bin
+                .as_ref()
+                .map(|b| b.path.as_path())
+                .or(bundled.as_deref());
+            let status = crate::core::status(sup, &paths, track);
             let cap_proc = if crate::core::is_root() {
                 Some(true)
             } else {
@@ -948,8 +980,7 @@ impl App {
                 status,
                 cap_proc,
                 cap_file,
-                latest: None,
-                latest_err: None,
+                modified,
             };
             let tracked = info.status.pid;
             let _ = tx.send(Msg::Core(Box::new(info)));
@@ -1039,9 +1070,6 @@ impl App {
     }
     fn on_tun_applied(&mut self, want: bool, r: Result<bool, String>) {
         crate::actions::on_tun_applied(self, want, r)
-    }
-    fn on_upgraded(&mut self, r: Result<String, String>) {
-        crate::actions::on_upgraded(self, r)
     }
     fn update_due_profiles(&mut self) {
         crate::actions::update_due_profiles(self)

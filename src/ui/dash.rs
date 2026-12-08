@@ -265,21 +265,13 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     let version_row = match (&c.bin, app.online) {
         (_, true) => vec![
             pb(app.version.clone(), g.t.title),
-            p(
-                format!(" · {}", crate::core::asset_arch().unwrap_or_default()),
-                g.t.dim,
-            ),
+            p(format!(" · {}", crate::core::arch_name()), g.t.dim),
         ],
         (Some(_), false) => vec![
             pb(c.version.clone().unwrap_or_else(|| "?".into()), g.t.title),
             p(format!(" · {}", t("installed")), g.t.dim),
         ],
-        (None, false) => vec![
-            p(t("core-not-installed"), g.t.warn),
-            p("  ", g.t.dim),
-            pb("s", g.t.hi),
-            p(format!(" {}", t("core-s-downloads")), g.t.dim),
-        ],
+        (None, false) => vec![p(t("core-not-found"), g.t.warn)],
     };
     let uptime = match (app.online, c.status.since) {
         (true, Some(since)) => vec![

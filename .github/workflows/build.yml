@@ -1,0 +1,50 @@
+name: build
+
+# Builds the release archives: static musl clashtop with the pinned mihomo
+# beside it (tools/package.sh). Called by ci.yml for every push to main and
+# by release.yml for a tag.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "v26.12.0 for a release, or a label for a test build"
+        required: true
+        type: string
+      retention-days:
+        required: false
+        type: number
+        default: 5
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-linux
+            rust: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+          # built natively, so the archive's binaries are test-run before they ship
+          - target: aarch64-linux
+            rust: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.rust }}
+      - run: tools/package.sh ${{ matrix.target }} target/${{ matrix.rust }}/release/clashtop "${{ inputs.version }}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clashtop-${{ inputs.version }}-${{ matrix.target }}
+          path: dist/*.tar.gz
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: error

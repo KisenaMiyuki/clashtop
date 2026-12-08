@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 jobs:
   rust:
@@ -28,3 +29,11 @@ jobs:
       - run: pip install fluent.syntax
       - run: python tools/check_locales.py
       - run: python tools/missing_ids.py
+
+  # every push to main keeps the archives for a few days, to test a fix before it is tagged
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, locales]
+    uses: ./.github/workflows/build.yml
+    with:
+      version: main-${{ github.sha }}

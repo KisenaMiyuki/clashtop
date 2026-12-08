@@ -51,7 +51,7 @@ When the capability is missing:
 
 - **Show a popup with the fix**, not a silent failure: `sudo setcap cap_net_admin,cap_net_bind_service+ep <core path>`. To run it, leave the TUI's full-screen view for the sudo prompt, the same way `$EDITOR` is launched.
 - **Restart the core after `setcap`.** File capabilities apply only when the process starts.
-- **Re-check after every core upgrade.** Replacing the binary drops its file capabilities, so TUN quietly fails after the next restart. Decided: if TUN was on, the core manager shows the capability popup right after the upgrade, and one key runs setcap, leaving the TUI briefly for the sudo password. Nothing runs with sudo unless the user agrees.
+- **Re-check after every update.** An update replaces the bundled mihomo, which drops its file capabilities, so TUN quietly fails after the next restart. Decided: if TUN was on, the update turns it off before the core restarts, and the new clashtop says so in a neutral toast that points at `T`; `T` opens the capability popup, and one key there runs setcap, leaving the TUI briefly for the sudo password. Nothing runs with sudo unless the user agrees.
 - **Header states:** `●` on, a spinner while switching, `✗` wanted but failed, `○` off.
 - **Turning TUN off leaves `proxy.env` alone.** Apps that read `http_proxy` keep working through the mixed port.
 
@@ -207,7 +207,7 @@ What the graph shows:
 - **Changed values are marked:** accent color, a `•` beside changed sections or rows, a change count, or `# default …` comments, depending on the layout.
 - **Two views, chosen by a setting:** `settings.view = "options" | "file"` (appearance section). *options* is the btop-like window: numbered section tabs, two-line options centered with ◀ ▶ choosers, the description beside them. *file* is settings.toml itself, with the cursor on a value and the description as comments. Switching takes effect at once, from either view. The sidebar and single-list layouts were tried and dropped.
 
-* **A third kind of setting: buttons.** Besides choices (`◀ value ▶`) and text fields, a setting can be an action drawn as `[ label ]`. `enter` or a click runs it, and `←→` and `r` explain that `enter` runs it. The first one is **mihomo core** (general section): `[ upgrade to v1.19.17 ]`, then a spinner while downloading, then `[ up to date · v1.19.17 ]`. The description panel shows the installed and latest versions and the source. Buttons have no TOML key. The settings.toml view lists them below the file under "actions, not stored in this file", with no line number.
+* **A third kind of setting: buttons.** Besides choices (`◀ value ▶`) and text fields, a setting can be an action drawn as `[ label ]`. `enter` or a click runs it, and `←→` and `r` explain that `enter` runs it. The first one is **updates** (general section): `[ update to v26.12.1 ]`, then a spinner while downloading, then `[ up to date · v26.12.1 ]`, or `[ package manager ]` in a packaged build. The description panel shows the installed and latest clashtop versions and the bundled mihomo's version. Buttons have no TOML key. The settings.toml view lists them below the file under "actions, not stored in this file", with no line number.
 * **Connections are sorted with `←→`,** as in btop, because `s` is start/stop on every screen.
 
 | Section | Setting | TOML key | Values (default first) |
@@ -282,26 +282,55 @@ Some settings take typed values instead of a choice. They live in a new **connec
 
 ## Core distribution
 
-**Decided: mihomo is a separate file that clashtop downloads and manages; it is never embedded in clashtop's executable.** clashtop can also use a mihomo the user already has.
+**Decided 2026-12-08 (replaces the managed, separately updated core): each clashtop release ships one mihomo build beside its executable, and the two always update together.** mihomo is still a separate file, never embedded in clashtop's executable. clashtop never downloads or replaces mihomo on its own.
 
-Why not embed it:
+Why bundle a pinned core instead of downloading the latest:
 
-- **It must be a file on disk anyway.** `setcap` (for TUN) and the systemd unit both need a real binary path, so an embedded core would only be unpacked to disk on first run.
-- **The core updates on its own schedule.** The `mihomo core` button in settings (general section) updates mihomo without a clashtop release, which is the point of talking to mihomo only through its API.
-- **License boundary.** mihomo is GPL-3.0. Downloading it from mihomo's own releases keeps clashtop from redistributing it, so clashtop's license stays independent.
-- **CPU builds differ.** mihomo publishes several Linux builds (amd64 compatibility levels, arm64, …). A download picks the one that fits the CPU instead of bundling all of them.
-- **Distro packaging.** Packagers can depend on their distro's mihomo package instead of a vendored binary.
+- **One tested pair.** Each release is a clashtop and the mihomo it was tested with. A mihomo regression can't reach users between clashtop releases.
+- **First start without GitHub.** Users often install a proxy client because GitHub is hard to reach; the archive already has the core.
+- **Less code.** The mihomo version check, its download and checksum lookup, the managed core folder, the offline import and its restore cases all go away.
+- **The cost:** a mihomo fix reaches users only with a clashtop release. A release that only bumps the core is fine, and a scheduled workflow opens the bump for review (below).
+
+Why it is still not embedded: `setcap` (for TUN) and the systemd unit both need a real file path, so an embedded core would only be unpacked to disk anyway, and the GPL boundary is clearer with two programs side by side.
+
+**Where clashtop finds the core,** in order (`core::locate`):
 
 | Source | When | clashtop's role |
 | --- | --- | --- |
-| Managed (default) | First run with no core found | Downloads the matching release to `~/.local/share/clashtop/core/mihomo`, keeps it updated, re-checks capabilities after each update |
-| External | `mihomo` on `PATH`, or `core.path` set | Uses it as is, never updates it, shows its version, and warns if TUN needs a capability it lacks |
-| Offline import | No network or GitHub unreachable | `clashtop core install <file>` installs a release file the user brought |
+| `core.path` | Set in `settings.toml` | Uses it as is and never replaces it. If the file doesn't exist, clashtop says so and finds nothing: it never falls back to another core |
+| Bundled | `mihomo` beside clashtop's executable, symlinks resolved (`current_exe`) | Updated together with clashtop by the in-app update |
+| PATH | `mihomo` on `PATH` | Uses it as is and never replaces it |
 
-- **First download without a proxy.** Users often install a proxy client because GitHub is hard to reach. The download respects `https_proxy` and similar variables, and a `core.download_mirror` setting accepts a URL prefix for a GitHub mirror. On failure, clashtop explains the offline import.
-- **Verify before use. Decided after checking mihomo's release workflow** (`.github/workflows/build.yml`): stable releases publish no checksum file, and only the rolling `Prerelease-Alpha` release gets a `checksums.txt` (sha256sum format); nothing is signed. clashtop takes the SHA-256 from GitHub's own asset `digest` field in the releases API, falls back to `checksums.txt` when the release has one, and refuses to install a download it can't verify. `clashtop core install FILE` prints the file's SHA-256 so an offline user can compare it by hand.
-- **Release file names** follow mihomo's build matrix: `mihomo-linux-<arch>-<tag>.gz`, where `<arch>` is `amd64-v1`/`-v2`/`-v3` (picked from the CPU flags in `/proc/cpuinfo`), `arm64`, `armv7`, and so on.
-- **Offline-friendly release (optional):** a tarball with clashtop and mihomo as two separate files, plus mihomo's license and a source link. clashtop installs the core from it on first run. Shipping this tarball makes the project a distributor of the mihomo binary, so the GPL source offer applies to that tarball.
+With none of these, `s` shows a toast saying where to put mihomo, and downloads nothing.
+
+**The pinned build** is in `packaging/mihomo.toml`: the mihomo tag, and per platform the upstream file name and its SHA-256.
+
+- x86_64 ships `amd64-v1`. An archive can't know the CPU it lands on, and v1 runs everywhere; v3 crashes on CPUs without AVX2. aarch64 ships `arm64`. macOS builds come with macOS support.
+- `tools/package.sh` downloads the file from MetaCubeX's release, refuses it if the SHA-256 differs from the pin, unpacks it, test-runs both binaries and writes the archive.
+- `.github/workflows/mihomo-bump.yml` runs daily. When upstream's latest release differs from the pin, it updates the file with the SHA-256 from GitHub's asset `digest` field and opens a pull request. Merging it and tagging a release ships the new core.
+
+**Release archive:** `clashtop-vYY.M.MINOR-<arch>-linux.tar.gz`, holding one folder of the same name with `clashtop`, `mihomo`, `README.md`, `LICENSE` (clashtop, MIT), `mihomo-LICENSE` (GPL-3.0) and `mihomo-SOURCE.md` (the mihomo version, the upstream file and its SHA-256, and where the source is). There is no archive without mihomo.
+
+**GPL-3.0.** Shipping mihomo makes each release a distributor of it. The archive keeps it unchanged, with its license; the release attaches upstream's source for the pinned tag (`mihomo-<tag>-source.tar.gz`) and its Go dependencies (`mihomo-<tag>-vendor.tar.gz`, upstream's `vendor.tar.gz`), so the source stays available even if upstream removes it. clashtop stays MIT: it is a separate program that starts mihomo and talks to it over its HTTP API, so the archive is an aggregate.
+
+**Updating clashtop in place (`update.rs`).** The **updates** button (general section) and `clashtop update` replace the whole install:
+
+1. **Check** `releases/latest` of clashtop's own repository, and compare the tag with the running version as CalVer numbers, field by field (`27.1.0` is newer than `26.12.3`). The settings window looks it up when it opens, as the core check did.
+2. **Ask first.** The button opens a confirmation, because the core restarts and clashtop reopens.
+3. **Download and verify** the archive for this platform through `core.download_mirror` if set. The SHA-256 comes from GitHub's asset `digest`, falling back to the release's `SHA256SUMS`; a download that can't be verified isn't installed. Release signing is not done yet.
+4. **Unpack** into a staging folder inside the install folder (same file system, so renames work), taking only the files directly in the archive's folder.
+5. **Test-run** the new `clashtop --version`, which must print the release's version, and `mihomo -v`. Nothing in the install changes before both pass.
+6. **Swap** each file by rename: mihomo first, clashtop last, each old file moved aside first so a failure puts back what was already replaced. Only files the install already has are replaced (clashtop always), so a clashtop copied somewhere on its own doesn't gain a mihomo or a README.
+7. **Turn TUN off, restart the core and relaunch (decided 2026-12-08).** The new mihomo file has no file capabilities. So if TUN was on, clashtop turns it off and saves `tun = false` before the core restarts on the new file, and nothing fails: no TUN error popup, no red toast. The core restarts if it runs the bundled mihomo; then the TUI restores the terminal and `exec`s the new clashtop with `--after-update FROM NOTE`. The new process shows one neutral toast with the result, the only toast that isn't about another core:
+   - `updated clashtop vFROM → vTO`, always;
+   - `· TUN turned off · the new mihomo needs the capability again, T grants it`, when TUN was on;
+   - `· the new mihomo needs the capability again for TUN, T grants it`, when TUN was off but the old file had the capability.
+
+   Nothing is said about capabilities when the update didn't replace the core in use, or the core runs as root. `T` then opens the usual capability popup. `clashtop update` does the same and prints the setcap command.
+
+- **A read-only install folder** (a package in `/usr/bin`, a system-wide `/opt`) fails at step 4 with `can't write to <folder>` and a hint to update the way clashtop was installed.
+- **Packaged builds** turn the update off at build time: `cargo build --no-default-features` leaves out the `self-update` feature. The button then reads `[ package manager ]`.
+- **Old managed cores.** Builds before this kept the core in `~/.local/share/clashtop/core/mihomo`. A core still running from there is recognised as clashtop's own (`Paths::legacy_core`), so it can be stopped, and the next start or restart moves the systemd unit to the bundled file. The old folder can be deleted.
 
 ## Core process
 
@@ -319,7 +348,7 @@ Why not embed it:
   - profiles and settings keep working because they only touch files.
 - **Starting again** restores TUN if it was wanted and re-checks the exit IP.
 - **Stopping also turns off the desktop system proxy, if clashtop had turned it on.** A proxy setting that points at a stopped core breaks every app that follows it. Quitting clashtop (`q`) does not stop the core.
-- **Restart (`r`) and upgrade work in both modes:** `systemctl --user restart` or kill-and-respawn from the pid file. Upgrade is the `mihomo core` button in settings, not a key. A stale pid file (process gone, or the pid reused by another program) is detected by checking the pid's executable path before signalling it.
+- **Restart (`r`) and updates work in both modes:** `systemctl --user restart` or kill-and-respawn from the pid file. Updating is the **updates** button in settings, not a key, and replaces clashtop and mihomo together. A stale pid file (process gone, or the pid reused by another program) is detected by checking the pid's executable path before signalling it.
 - **Capabilities:** with file capabilities on the binary (see TUN), the background process gets `CAP_NET_ADMIN` the same way the service does.
 
 * **Decided: servers get both options.** With no desktop session and lingering off, a user service stops at logout and doesn't start at boot. clashtop explains this once and offers two fixes:
@@ -380,7 +409,7 @@ The first implementation is in `src/`. It targets the scope below; the mockup st
 
 | Built | Later |
 | --- | --- |
-| Core manager: managed download with SHA-256 check, offline install, systemd user service with background fallback, start and stop (`s`), restart (`r`), upgrade button in settings, capability popup after an upgrade when TUN is on | Root service and lingering on servers |
+| Core manager: bundled core beside the executable (then `core.path`, PATH), systemd user service with background fallback, start and stop (`s`), restart (`r`), in-app update of clashtop and its mihomo with SHA-256 check, capability popup after an update when TUN is on | Root service and lingering on servers |
 | Profiles: add, update, update all, delete, scheduled updates, usage and expiry from `subscription-userinfo`, overrides in `$EDITOR`, `run/config.yaml` from the three layers | Local profile files, copying rules between profiles |
 | Dashboard: traffic graph with shared or separate scales, core card, profile card, proxy groups (summary when they don't fit), network card for WSL, desktop and server, top hosts | Exit IP and ASN, latency graph, pinned groups |
 | Proxies: choose a node, test a group, filter, node order setting | Pinning groups |

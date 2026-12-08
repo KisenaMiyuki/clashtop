@@ -28,7 +28,7 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
   - The tag is at most 22 cells, which is the core card's value column at 100 columns. The outcome word (`TUN`, `:7890`, `ok`) is never cut; a long program name is shortened instead. A test draws the card at 100 columns in every language and fails if a tag is cut.
   - The toast holds the full text, including what may happen. It shows when the other core is first found, when `s` starts the core, and when `T` turns TUN on. `w` shows it again, and so will a click on the card once mouse clicks work (item 3).
   - Long toasts already wrap in a box above the footer. They should also stay up longer in proportion to their length, rather than the fixed 3.6 s (6 s for errors).
-- **Toasts are only for other cores (decided 2026-12-04).** A toast shows a warning or information about another mihomo/Clash core, or the result of `f`.
+- **Toasts are only for other cores (decided 2026-12-04).** A toast shows a warning or information about another mihomo/Clash core, or the result of `f`. One exception (decided 2026-12-08): the neutral toast after an in-app update, which gives the result and whether TUN needs the capability again.
   - General events show no toast. That includes TUN on or off, mode changes, node selection, settings saved, profiles updated, and the core started or stopped. Their result is already visible in the header, the cards and the lists.
   - The other-core toast carries no general-event prefix: `T` with a Windows TUN running shows only the double-proxy warning, not `tun on · …`.
   - Errors keep their toasts (decided 2026-12-08): an action that was refused or failed, such as `that is not a URL` or `switch to another profile before deleting this one`, still says why, so a key never seems to do nothing.
@@ -56,7 +56,7 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
 
 **Why second:** every later item needs testing on real machines, and today a test build means someone builds it by hand. Automated builds make every later fix one tag away from the people testing it.
 
-Decided 2026-12-08 unless marked as proposed:
+Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026-12-08): `.github/workflows/release.yml` for a tag, `build.yml` for the archives, `mihomo-bump.yml` for the core; the [implementation notes](implementation-notes.md#core-distribution) describe the bundled core and the in-app update. macOS and the commit in `--version` are still to do.
 
 - **Versioning: CalVer, `YY.M.MINOR` (changed 2026-12-07 from SemVer).**
   - `YY` is the two-digit year and `M` the month with no leading zero. Cargo only accepts SemVer syntax, which forbids leading zeros: `26.1.0` is valid, `26.01.0` is rejected.
@@ -71,14 +71,18 @@ Decided 2026-12-08 unless marked as proposed:
   - macOS: `x86_64` (Intel) and `aarch64` (Apple Silicon), built on GitHub's macOS runners.
   - `armv7` is not built for now.
 - **What a release contains:**
-  - One archive per platform, `clashtop-vYY.M.MINOR-<arch>-<linux|macos>.tar.gz`, with the binary, README and LICENSE.
-  - A `SHA256SUMS` file for the archives.
-  - Release notes generated from the scoped commit subjects since the previous tag, grouped by scope, then edited by hand where needed.
+  - One archive per platform, `clashtop-vYY.M.MINOR-<arch>-<linux|macos>.tar.gz`, with clashtop, the pinned mihomo beside it, README, LICENSE, and mihomo's license and source note. There is no archive without mihomo.
+  - mihomo's source for the pinned version (upstream's source and `vendor.tar.gz`), because mihomo is GPL-3.0.
+  - A `SHA256SUMS` file for every file of the release.
+  - Release notes generated from the scoped commit subjects since the previous tag, grouped by scope and naming the bundled mihomo, then edited by hand where needed.
+- **The core comes with clashtop (decided 2026-12-08).** Each release bundles the mihomo version pinned in `packaging/mihomo.toml` (`amd64-v1` and `arm64`), downloaded from upstream and checked against the pinned SHA-256. clashtop finds it beside its executable, after `core.path` and before PATH, and never downloads or upgrades mihomo on its own.
+  - A daily workflow opens a pull request when upstream releases a newer mihomo. A release that only bumps the core is fine.
+- **In-app update of the whole install (decided 2026-12-08).** The **updates** button in settings and `clashtop update` install the latest release over this one: a CalVer "newer than" check, SHA-256 verification, a test run of both new binaries, a swap by rename, TUN turned off before the core restarts (the new file has no capabilities), a relaunch, and one neutral toast with the result and `T` to grant the capability again. It needs a writable install folder and says so otherwise; packaged builds turn it off with `--no-default-features`.
 - **Checks before building:** the tag must match `version` in `Cargo.toml`, and the existing CI (tests, clippy, locale checks) must pass on the tagged commit.
 - **Builds between releases:** every push to `main` also builds the binaries and keeps them as workflow artifacts for a few days. They are for testing a fix before it is tagged, not a release channel.
 - **Proposed: what macOS needs before its first release.** clashtop's platform code is Linux-only today, so a macOS build must first compile and then behave sensibly:
   - Compile: Linux-only code (`/proc`, `getifaddrs` details, capabilities, `wslinfo`) behind `cfg(target_os)`.
-  - Core: download mihomo's `darwin-amd64` or `darwin-arm64` release. Run it as a background process with a pid file; a launchd agent can replace that later, as systemd does on Linux.
+  - Core: pin mihomo's `darwin-amd64-v1` and `darwin-arm64` files in `packaging/mihomo.toml` and bundle them like the Linux ones. Run the core as a background process with a pid file; a launchd agent can replace that later, as systemd does on Linux. The in-app update needs a `-macos` target.
   - TUN: needs root on macOS, since there are no file capabilities. The setcap popup becomes an explanation of running the core with `sudo`.
   - Network card: interface, address, gateway and DNS from macOS's own tools (`route`, `scutil`), and the system proxy (`networksetup`) in place of GNOME's.
   - Checked on a real Mac before it ships.
