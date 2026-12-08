@@ -6,27 +6,48 @@ A btop-style terminal UI for [mihomo](https://github.com/MetaCubeX/mihomo): mana
 
 **Status: MVP.** clashtop runs mihomo, switches subscriptions, picks nodes and shows live traffic, connections and logs. The [implementation notes](docs/implementation-notes.md#mvp-status) list what is in and what comes next.
 
-## Build and install
+## Install
 
-clashtop is a single Rust binary. It needs Rust 1.85 or newer.
+Download the archive for your machine from the [releases page](https://github.com/KisenaMiyuki/clashtop/releases), `clashtop-vYY.M.MINOR-x86_64-linux.tar.gz` or `-aarch64-linux`, and extract it wherever you keep programs:
 
 ```bash
-cargo install --path .
+tar -xzf clashtop-v26.12.0-x86_64-linux.tar.gz -C ~/apps
+ln -s ~/apps/clashtop-v26.12.0-x86_64-linux/clashtop ~/.local/bin/clashtop
 ```
 
-Or build it in place; the binary is `target/release/clashtop`:
+The folder holds `clashtop` and `mihomo` side by side: each release ships the mihomo build it was tested with (pinned in [`packaging/mihomo.toml`](packaging/mihomo.toml)), and clashtop runs the `mihomo` next to its own executable, following symlinks. Keep the two together; a symlink to `clashtop` is fine, a copy of `clashtop` alone isn't.
+
+clashtop finds mihomo in this order:
+
+1. `core.path` in `settings.toml`, if set. If that file doesn't exist, clashtop says so instead of using another one.
+2. `mihomo` beside clashtop's executable.
+3. `mihomo` on your `PATH`.
+
+clashtop never downloads or upgrades mihomo by itself. A newer mihomo comes with the next clashtop release.
+
+### Updating
+
+The **updates** button in settings (`o`, general section), or `clashtop update`, installs the latest clashtop release over this one. It checks clashtop's GitHub releases, downloads the archive for your machine, verifies its SHA-256, test-runs the new `clashtop` and `mihomo`, and swaps each file in by rename. Then it restarts the core and reopens clashtop on the new version. It replaces only files the install already has, so a `clashtop` you copied on its own stays on its own. The install folder must be writable by you; if it isn't, update the way you installed it, or extract the new archive over it yourself. `core.download_mirror` in `settings.toml` sets a URL prefix for downloads, for networks where GitHub is hard to reach.
+
+### Building from source
+
+clashtop is a single Rust binary. It needs Rust 1.85 or newer.
 
 ```bash
 cargo build --release
 ```
 
-mihomo is not included. On first start, press `s` and clashtop downloads the matching release from mihomo's GitHub releases, checks its SHA-256, and starts it. To use a mihomo you already have, set `core.path` in `settings.toml` or put `mihomo` on your `PATH`.
+The binary is `target/release/clashtop`; put a `mihomo` beside it, on your `PATH`, or set `core.path`. Packagers build with `--no-default-features`, which leaves out the in-app update so the package manager updates clashtop and mihomo instead.
+
+### License
+
+clashtop is MIT-licensed. The bundled mihomo is a separate program under GPL-3.0: its license is `mihomo-LICENSE` in the archive, and `mihomo-SOURCE.md` says where its source is. Each release attaches mihomo's source for the version it ships.
 
 ## First run
 
 1. Run `clashtop`.
 2. Press `3` for Profiles, then `a`, paste your subscription URL and press `enter`. The first profile becomes the active one.
-3. Press `s` to start mihomo (the first time, this downloads it).
+3. Press `s` to start mihomo.
 4. Send your shell through the proxy: `source ~/.config/clashtop/proxy.env`.
 
 mihomo keeps running after you quit clashtop with `q`. It runs as the `clashtop-mihomo` systemd user service when a user manager is available, and otherwise as a background process (the default on WSL2 unless systemd is enabled there).
@@ -63,10 +84,10 @@ Other mihomo and Clash cores are found from the outside: processes inside WSL, a
 `T` turns TUN on through mihomo's API, then reads the config back, because the switch can succeed while creating the interface fails. mihomo needs `CAP_NET_ADMIN` for TUN. If the running core lacks it, clashtop shows the fix and runs it for you when you press `s` in that popup:
 
 ```bash
-sudo setcap cap_net_admin,cap_net_bind_service+ep ~/.local/share/clashtop/core/mihomo
+sudo setcap cap_net_admin,cap_net_bind_service+ep ~/apps/clashtop-v26.12.0-x86_64-linux/mihomo
 ```
 
-Upgrading the core replaces the file and drops the capability, so clashtop asks again after an upgrade.
+An update replaces the file and drops the capability, so clashtop asks again after an update.
 
 ## Files
 
@@ -78,7 +99,6 @@ Upgrading the core replaces the file and drops the capability, so clashtop asks 
 | `~/.config/clashtop/proxy.env` | `http_proxy` and friends for shells |
 | `~/.local/share/clashtop/profiles.json` | Your subscriptions and their usage (private: it holds the URLs) |
 | `~/.local/share/clashtop/run/config.yaml` | The config mihomo runs, generated from the profile, its overrides and settings.toml |
-| `~/.local/share/clashtop/core/mihomo` | The managed mihomo binary |
 | `~/.local/state/clashtop/mihomo.log` | mihomo's output when it runs as a background process |
 
 `CLASHTOP_HOME=/some/dir` keeps everything under one folder instead.
@@ -86,10 +106,10 @@ Upgrading the core replaces the file and drops the capability, so clashtop asks 
 ## Command line
 
 ```bash
-clashtop core download          # download and verify the latest mihomo for this machine
-clashtop core install FILE.gz   # install a release file you brought yourself (offline)
-clashtop core path              # which mihomo clashtop uses
-clashtop paths                  # where clashtop keeps its files
+clashtop core path              # which mihomo clashtop uses, and why
+clashtop update                 # update clashtop and the mihomo beside it to the latest release
+clashtop update --check         # only say whether a newer release exists
+clashtop paths                  # where clashtop keeps its files, and where it is installed
 ```
 
 ## Languages
@@ -111,10 +131,12 @@ python3 tools/missing_ids.py     # message ids the code uses that English lacks
 | [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: releases, mouse clicks, card widths, subscription details and quick actions, more themes |
 | [`docs/implementation-notes.md`](docs/implementation-notes.md) | Every design decision and pitfall: rendering, the config layers, TUN, platforms, settings, languages, core distribution, MVP status |
 | [`docs/mockup/index.html`](docs/mockup/index.html) | Interactive mockup of the full design, drawn cell by cell. Open it in a browser |
-| `src/` | The app: `api.rs` (mihomo's REST API), `core.rs` (running and downloading mihomo), `confgen.rs` (config layers), `settings.rs` (settings.toml), `ui/` (screens) |
+| [`packaging/mihomo.toml`](packaging/mihomo.toml) | The mihomo version and file hashes each release bundles; a daily workflow opens a pull request when upstream releases a newer one |
+| `tools/package.sh` | Builds one release archive; `.github/workflows/release.yml` runs it for a tag `vYY.M.MINOR` |
+| `src/` | The app: `api.rs` (mihomo's REST API), `core.rs` (finding and running mihomo), `update.rs` (updating the install), `confgen.rs` (config layers), `settings.rs` (settings.toml), `ui/` (screens) |
 
 clashtop talks to mihomo only through its external controller: REST calls, and newline-delimited JSON streams for traffic, memory and logs.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). mihomo, which clashtop controls but does not include, is licensed separately under GPL-3.0.
+MIT, see [LICENSE](LICENSE). mihomo, which the release archives include beside clashtop as a separate program, is licensed separately under GPL-3.0; see [License](#license) under Install.
