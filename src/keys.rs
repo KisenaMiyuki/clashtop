@@ -62,7 +62,7 @@ fn open_settings(app: &mut App, at: Option<&str>) {
     }
     app.st.edit = None;
     app.popup = Some(Popup::Settings);
-    if app.core.latest.is_none() {
+    if app.update.latest.is_none() {
         act::fetch_latest(app);
     }
 }
@@ -440,7 +440,7 @@ fn settings_key(app: &mut App, k: KeyEvent) {
                 let cur = text.chars().count();
                 app.st.edit = Some(Edit { text, cur });
             }
-            DefKind::Action => act::upgrade_core(app, false),
+            DefKind::Action => act::update_clashtop(app),
         },
         KeyCode::Char('r') => match d.kind {
             DefKind::Action => app.toast(t("enter-runs-this"), true),

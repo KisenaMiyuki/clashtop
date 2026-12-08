@@ -80,22 +80,19 @@ fn value_label(app: &App, d: &Def) -> String {
 }
 
 fn action_label(app: &App) -> String {
-    let c = &app.core;
-    if app.is_busy("core") {
+    let u = &app.update;
+    let current = format!("v{}", crate::update::CURRENT);
+    if !crate::update::enabled() {
+        return t("package-manager");
+    }
+    if app.is_busy("update") {
         return format!("{} {}", spin(app), t("downloading"));
     }
-    if c.bin
-        .as_ref()
-        .is_some_and(|b| b.source == crate::core::Source::External)
-    {
-        return t("external");
-    }
-    match (&c.latest, &c.version) {
-        (Some(l), Some(v)) if &l.tag == v => format!("{} · {v}", t("up-to-date")),
-        (Some(l), _) => tf("core-upgrade-to", &[("version", (&l.tag).into())]),
-        (None, _) if app.is_busy("latest") => format!("{} {}", spin(app), t("checking")),
-        (None, Some(_)) => t("check-for-updates"),
-        (None, None) => t("download"),
+    match &u.latest {
+        Some(l) if l.is_newer() => tf("update-to", &[("version", (&l.tag).into())]),
+        Some(_) => format!("{} · {current}", t("up-to-date")),
+        None if app.is_busy("latest") => format!("{} {}", spin(app), t("checking")),
+        None => t("check-for-updates"),
     }
 }
 
@@ -411,6 +408,7 @@ pub fn draw(g: &mut Canvas, app: &App) {
     }
     match cur.kind {
         DefKind::Action => {
+            let u = &app.update;
             let c = &app.core;
             g.line(rx, by - 1, rw, &[p(t("enter-runs-this"), g.t.dim)]);
             g.line(
@@ -419,34 +417,37 @@ pub fn draw(g: &mut Canvas, app: &App) {
                 rw,
                 &[
                     p(lab("installed", 10), g.t.dim),
-                    p(c.version.clone().unwrap_or_else(|| "—".into()), g.t.fg),
+                    p(format!("v{}", crate::update::CURRENT), g.t.fg),
                 ],
             );
-            let latest = match (&c.latest, &c.latest_err) {
-                (Some(l), _) => p(
-                    l.tag.clone(),
-                    if Some(&l.tag) == c.version.as_ref() {
-                        g.t.fg
-                    } else {
-                        g.t.accent
-                    },
-                ),
-                (None, Some(e)) => p(e.clone(), g.t.err),
-                (None, None) => p("…", g.t.dim),
+            let latest = if !crate::update::enabled() {
+                p(t("update-packaged"), g.t.dim)
+            } else {
+                match (&u.latest, &u.err) {
+                    (Some(l), _) => p(
+                        l.tag.clone(),
+                        if l.is_newer() { g.t.accent } else { g.t.fg },
+                    ),
+                    (None, Some(e)) => p(e.clone(), g.t.err),
+                    (None, None) => p("…", g.t.dim),
+                }
             };
             g.line(rx, by + 1, rw, &[p(lab("latest", 10), g.t.dim), latest]);
-            let src = match &c.bin {
-                Some(b) if b.source == crate::core::Source::External => {
-                    crate::paths::Paths::pretty(&b.path)
+            // the core that updates with clashtop, or the one clashtop leaves alone
+            let core = match &c.bin {
+                Some(b) if b.source == crate::core::Source::Bundled => {
+                    let v = c.version.clone().unwrap_or_else(|| "?".into());
+                    vec![p(format!("{v} · {}", t("bundled")), g.t.fg)]
                 }
-                _ => "GitHub releases".into(),
+                Some(b) => vec![
+                    p(crate::paths::Paths::pretty(&b.path), g.t.fg),
+                    p(format!(" · {}", t("not-updated")), g.t.dim),
+                ],
+                None => vec![p(t("core-not-found"), g.t.warn)],
             };
-            g.line(
-                rx,
-                by + 2,
-                rw,
-                &[p(lab("source", 10), g.t.dim), p(src, g.t.fg)],
-            );
+            let mut row = vec![p(text::fit_left("mihomo", 10), g.t.dim)];
+            row.extend(core);
+            g.line(rx, by + 2, rw, &row);
         }
         DefKind::Text(kind) => {
             let status = match &app.st.edit {

@@ -1,20 +1,20 @@
-//! The mihomo core: finding it, running it and keeping it updated.
+//! The mihomo core: finding it and running it.
 //!
-//! mihomo is a separate file, never embedded: clashtop downloads it from
-//! mihomo's own GitHub releases (or uses one the user already has), runs it
-//! as a systemd user service when a user manager is available, and otherwise
-//! as a detached background process with a pid file. Either way the core
+//! mihomo is a separate file, never embedded. Each clashtop release ships
+//! the mihomo build it was tested with beside its own executable, and
+//! clashtop updates both together (see [`crate::update`]); it never
+//! downloads or replaces mihomo on its own. A mihomo the user points at
+//! with `core.path`, or one on PATH, works too. clashtop runs the core as a
+//! systemd user service when a user manager is available, and otherwise as
+//! a detached background process with a pid file. Either way the core
 //! outlives the TUI.
 
-use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
-use sha2::{Digest, Sha256};
+use anyhow::{Context, Result, bail};
 
 use crate::paths::Paths;
 
@@ -22,9 +22,9 @@ pub const UNIT: &str = "clashtop-mihomo.service";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// Downloaded and kept updated by clashtop.
-    Managed,
-    /// Set with `core.path` or found on PATH; never updated by clashtop.
+    /// The mihomo next to clashtop's executable, shipped in the same archive.
+    Bundled,
+    /// Set with `core.path` or found on PATH; clashtop never replaces it.
     External,
 }
 
@@ -40,19 +40,34 @@ pub struct Binary {
     pub source: Source,
 }
 
-/// Where the core binary is: `core.path`, then the managed copy, then PATH.
-pub fn locate(paths: &Paths, core_path: Option<&Path>) -> Option<Binary> {
+/// The folder clashtop's executable is in, symlinks resolved: a link in
+/// `~/.local/bin` still leads to the extracted archive.
+pub fn install_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // after a self-update the running file is gone and the path ends in " (deleted)"
+    let exe = exe.canonicalize().unwrap_or(exe);
+    exe.parent().map(Path::to_path_buf)
+}
+
+/// The mihomo shipped beside clashtop, whether or not it is there.
+pub fn bundled_path() -> Option<PathBuf> {
+    install_dir().map(|d| d.join("mihomo"))
+}
+
+/// Where the core binary is: `core.path`, then the mihomo beside clashtop's
+/// executable, then PATH. A `core.path` that doesn't exist finds nothing,
+/// rather than quietly running a different core; callers say why.
+pub fn locate(core_path: Option<&Path>) -> Option<Binary> {
     if let Some(p) = core_path {
-        return p.exists().then(|| Binary {
+        return p.is_file().then(|| Binary {
             path: p.to_path_buf(),
             source: Source::External,
         });
     }
-    let managed = paths.managed_core();
-    if managed.exists() {
+    if let Some(b) = bundled_path().filter(|p| p.is_file()) {
         return Some(Binary {
-            path: managed,
-            source: Source::Managed,
+            path: b,
+            source: Source::Bundled,
         });
     }
     let path = std::env::var_os("PATH")?;
@@ -63,6 +78,23 @@ pub fn locate(paths: &Paths, core_path: Option<&Path>) -> Option<Binary> {
             path,
             source: Source::External,
         })
+}
+
+/// Why [`locate`] found nothing, for the command line.
+pub fn not_found_reason(core_path: Option<&Path>) -> String {
+    match core_path {
+        Some(p) => format!("core.path is {}, which doesn't exist", p.display()),
+        None => "no mihomo found: keep the mihomo that came with clashtop beside it, put one on PATH, or set core.path".into(),
+    }
+}
+
+/// The architecture as mihomo's release files name it, for display.
+pub fn arch_name() -> String {
+    match std::env::consts::ARCH {
+        "x86_64" => "amd64".into(),
+        "aarch64" => "arm64".into(),
+        a => a.into(),
+    }
 }
 
 /// `mihomo -v` → `v1.19.34`.
@@ -230,7 +262,9 @@ fn background_pid(paths: &Paths, bin: &Path) -> Option<u32> {
         return None;
     }
     let exe = exe_of(pid)?;
-    same_file(&exe, bin).then_some(pid)
+    // a core started by a clashtop before the bundled core (from the old
+    // managed folder) is still ours, so it can be stopped and restarted
+    (same_file(&exe, bin) || same_file(&exe, &paths.legacy_core())).then_some(pid)
 }
 
 /// The tracked core only: the systemd unit's main process, or the process
@@ -413,173 +447,6 @@ pub fn is_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-// ───────────── download ─────────────
-
-/// The release file name part for this CPU, as mihomo's build matrix names it.
-pub fn asset_arch() -> Result<String> {
-    match std::env::consts::ARCH {
-        "x86_64" => {
-            let flags = std::fs::read_to_string("/proc/cpuinfo")
-                .unwrap_or_default()
-                .lines()
-                .find(|l| l.starts_with("flags"))
-                .unwrap_or("")
-                .to_string();
-            let has = |f: &str| flags.split_whitespace().any(|x| x == f);
-            let v2 = ["sse4_2", "popcnt", "ssse3", "cx16"].iter().all(|f| has(f));
-            let v3 = v2 && ["avx2", "bmi2", "fma", "movbe"].iter().all(|f| has(f));
-            Ok(if v3 {
-                "amd64-v3"
-            } else if v2 {
-                "amd64-v2"
-            } else {
-                "amd64-v1"
-            }
-            .into())
-        }
-        "aarch64" => Ok("arm64".into()),
-        "arm" => Ok("armv7".into()),
-        "riscv64" => Ok("riscv64".into()),
-        "loongarch64" => Ok("loong64-abi2".into()),
-        a => bail!("no mihomo release for {a}; install one yourself and set core.path"),
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Release {
-    pub tag: String,
-    pub asset: String,
-    pub url: String,
-    /// SHA-256 from GitHub's asset digest or the release's checksums.txt.
-    pub sha256: Option<String>,
-}
-
-fn http(user_agent: &str) -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent(user_agent)
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(300))
-        .build()?)
-}
-
-/// Looks up the latest release and the file for this machine.
-pub async fn latest_release(mirror: &str) -> Result<Release> {
-    let client = http("clashtop")?;
-    let v: serde_json::Value = client
-        .get("https://api.github.com/repos/MetaCubeX/mihomo/releases/latest")
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .context("can't reach api.github.com")?
-        .error_for_status()?
-        .json()
-        .await?;
-    let tag = v["tag_name"]
-        .as_str()
-        .ok_or_else(|| anyhow!("release has no tag"))?
-        .to_string();
-    let name = format!("mihomo-linux-{}-{tag}.gz", asset_arch()?);
-    let assets = v["assets"].as_array().cloned().unwrap_or_default();
-    let find = |n: &str| {
-        assets
-            .iter()
-            .find(|a| a["name"].as_str() == Some(n))
-            .cloned()
-    };
-    let asset = find(&name).ok_or_else(|| anyhow!("{name} is not in release {tag}"))?;
-    let gh_url = asset["browser_download_url"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    let mut sha256 = asset["digest"]
-        .as_str()
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .map(str::to_string);
-    if sha256.is_none() {
-        if let Some(sums) = find("checksums.txt") {
-            let url = sums["browser_download_url"].as_str().unwrap_or_default();
-            if let Ok(r) = client.get(url).send().await {
-                let text = r.text().await.unwrap_or_default();
-                sha256 = text.lines().find_map(|l| {
-                    let (h, f) = l.split_once(char::is_whitespace)?;
-                    (f.trim().trim_start_matches("./").trim_start_matches('*') == name)
-                        .then(|| h.to_string())
-                });
-            }
-        }
-    }
-    Ok(Release {
-        tag,
-        asset: name,
-        url: format!("{mirror}{gh_url}"),
-        sha256,
-    })
-}
-
-/// Downloads, verifies and installs a release as the managed core.
-pub async fn download_and_install(rel: &Release, paths: &Paths) -> Result<String> {
-    let Some(want) = &rel.sha256 else {
-        bail!(
-            "release {} publishes no checksum for {}; download it yourself and run `clashtop core install <file>`",
-            rel.tag,
-            rel.asset
-        );
-    };
-    let bytes = http("clashtop")?
-        .get(&rel.url)
-        .send()
-        .await
-        .with_context(|| format!("downloading {}", rel.url))?
-        .error_for_status()?
-        .bytes()
-        .await?;
-    let got = hex(&Sha256::digest(&bytes));
-    if !got.eq_ignore_ascii_case(want) {
-        bail!(
-            "checksum mismatch for {}: expected {want}, got {got}",
-            rel.asset
-        );
-    }
-    let paths = paths.clone();
-    tokio::task::spawn_blocking(move || install_bytes(&bytes, &paths)).await?
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-pub fn sha256_file(p: &Path) -> Result<String> {
-    Ok(hex(&Sha256::digest(std::fs::read(p)?)))
-}
-
-/// Installs a release file (`.gz` or a plain binary) as the managed core.
-/// Returns the installed version.
-pub fn install_bytes(data: &[u8], paths: &Paths) -> Result<String> {
-    let bin = if data.starts_with(&[0x1f, 0x8b]) {
-        let mut out = Vec::new();
-        flate2::read::GzDecoder::new(data)
-            .read_to_end(&mut out)
-            .context("unpacking")?;
-        out
-    } else {
-        data.to_vec()
-    };
-    if !bin.starts_with(b"\x7fELF") {
-        bail!("not a Linux executable (expected a mihomo-linux-*.gz release file)");
-    }
-    let dest = paths.managed_core();
-    let tmp = dest.with_extension("new");
-    std::fs::create_dir_all(dest.parent().unwrap_or(Path::new(".")))?;
-    std::fs::write(&tmp, &bin)?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
-    let version = binary_version(&tmp).ok_or_else(|| {
-        let _ = std::fs::remove_file(&tmp);
-        anyhow!("the file doesn't run as mihomo on this machine (wrong CPU build?)")
-    })?;
-    std::fs::rename(&tmp, &dest)?;
-    Ok(version)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn arch_name() {
-        assert!(asset_arch().is_ok());
+    fn install_dir_is_found() {
+        assert!(install_dir().is_some());
     }
 }

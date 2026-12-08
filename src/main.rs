@@ -18,6 +18,7 @@ mod text;
 mod theme;
 mod time;
 mod ui;
+mod update;
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -43,12 +44,14 @@ clashtop: a btop-style terminal interface for the mihomo proxy core
 
 usage:
   clashtop                    open the interface
-  clashtop core install FILE  install a mihomo release file (.gz) you downloaded
-  clashtop core download      download the latest mihomo release for this machine
   clashtop core path          print which mihomo clashtop uses
+  clashtop update             update clashtop and the mihomo beside it to the latest release
+  clashtop update --check     only say whether a newer release exists
   clashtop paths              print where clashtop keeps its files
   clashtop --version
 
+mihomo ships beside clashtop in each release. To use another one, set
+core.path in settings.toml or put mihomo on your PATH.
 Settings live in ~/.config/clashtop/settings.toml; press o in the interface.";
 
 fn main() -> Result<()> {
@@ -56,7 +59,15 @@ fn main() -> Result<()> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let paths = Paths::detect();
     match a.as_slice() {
-        [] => run_tui(paths),
+        [] => run_tui(paths, None),
+        // the new clashtop after an in-app update, started by the old one
+        ["--after-update", from, core] => run_tui(
+            paths,
+            Some(app::AfterUpdate {
+                from: from.to_string(),
+                core_replaced: *core == "1",
+            }),
+        ),
         ["-h" | "--help" | "help"] => {
             println!("{HELP}");
             Ok(())
@@ -69,56 +80,80 @@ fn main() -> Result<()> {
             println!("config  {}", paths.config.display());
             println!("data    {}", paths.data.display());
             println!("state   {}", paths.state.display());
-            println!("core    {}", paths.managed_core().display());
+            if let Some(d) = core::install_dir() {
+                println!("install {}", d.display());
+            }
             println!("config.yaml  {}", paths.run_config().display());
             Ok(())
         }
         ["core", "path"] => {
             let s = settings::Settings::load(&paths.settings());
-            match core::locate(&paths, s.v.core_path.as_deref()) {
+            match core::locate(s.v.core_path.as_deref()) {
                 Some(b) => {
                     let v = core::binary_version(&b.path).unwrap_or_else(|| "?".into());
-                    let src = if b.source == core::Source::Managed {
-                        "managed"
-                    } else {
-                        "external"
+                    let src = match b.source {
+                        core::Source::Bundled => "bundled with clashtop",
+                        core::Source::External if s.v.core_path.is_some() => "core.path",
+                        core::Source::External => "PATH",
                     };
                     println!("{} ({v}, {src})", b.path.display());
                     Ok(())
                 }
-                None => bail!("no mihomo found; run `clashtop core download` or set core.path"),
+                None => bail!("{}", core::not_found_reason(s.v.core_path.as_deref())),
             }
         }
-        ["core", "install", file] => {
-            let data = std::fs::read(file).with_context(|| format!("reading {file}"))?;
-            println!(
-                "sha256 {}  {file}",
-                core::sha256_file(std::path::Path::new(file))?
-            );
-            println!("compare it with the release's published checksum before trusting the file");
-            let v = core::install_bytes(&data, &paths)?;
-            println!("installed mihomo {v} at {}", paths.managed_core().display());
-            Ok(())
-        }
-        ["core", "download"] => {
-            let s = settings::Settings::load(&paths.settings());
-            let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(async {
-                let rel = core::latest_release(&s.v.mirror).await?;
-                println!("downloading {} ({})", rel.asset, rel.tag);
-                let v = core::download_and_install(&rel, &paths).await?;
-                println!(
-                    "installed mihomo {v} at {} (sha256 verified)",
-                    paths.managed_core().display()
-                );
-                Ok(())
-            })
-        }
+        ["update"] => update_cli(&paths, false),
+        ["update", "--check"] => update_cli(&paths, true),
         _ => {
             eprintln!("{HELP}");
             bail!("unknown arguments: {}", args.join(" "))
         }
     }
+}
+
+/// `clashtop update`: the same steps as the settings button, printed.
+fn update_cli(paths: &Paths, check_only: bool) -> Result<()> {
+    let s = settings::Settings::load(&paths.settings());
+    let rt = tokio::runtime::Runtime::new()?;
+    let rel = rt.block_on(update::latest(&s.v.mirror))?;
+    if !rel.is_newer() {
+        println!(
+            "clashtop {} is up to date (latest release {})",
+            update::CURRENT,
+            rel.tag
+        );
+        return Ok(());
+    }
+    println!("clashtop {} → {} is available", update::CURRENT, rel.tag);
+    if check_only {
+        return Ok(());
+    }
+    let dir = update::install_dir()?;
+    println!("downloading {}", rel.asset);
+    let data = rt.block_on(update::download(&rel))?;
+    let i = update::install(&data, &rel.tag, &dir)?;
+    println!(
+        "updated clashtop {} → {} in {} (sha256 verified)",
+        i.from,
+        i.to,
+        dir.display()
+    );
+    if let Some(v) = &i.core {
+        println!("mihomo is now {v}");
+        let bin = dir.join("mihomo");
+        let sup = core::supervisor();
+        let st = core::status(sup, paths, Some(&bin));
+        let ours = core::locate(s.v.core_path.as_deref()).is_some_and(|b| b.path == bin);
+        if st.running && ours {
+            core::restart(sup, &bin, paths)?;
+            println!("restarted the core");
+        }
+        if s.v.tun && !core::is_root() {
+            println!("TUN needs the capability again on the new file:");
+            println!("  {}", core::setcap_command(&bin));
+        }
+    }
+    Ok(())
 }
 
 type Term = Terminal<CrosstermBackend<io::Stdout>>;
@@ -150,7 +185,7 @@ fn restore() {
     );
 }
 
-fn run_tui(paths: Paths) -> Result<()> {
+fn run_tui(paths: Paths, after: Option<app::AfterUpdate>) -> Result<()> {
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         restore();
@@ -158,14 +193,41 @@ fn run_tui(paths: Paths) -> Result<()> {
     }));
     let rt = tokio::runtime::Runtime::new()?;
     let mut term = setup()?;
-    let r = rt.block_on(event_loop(&mut term, paths));
+    let r = rt.block_on(event_loop(&mut term, paths, after));
     restore();
-    r
+    // the runtime's threads must be gone before exec
+    drop(rt);
+    match r? {
+        Some(i) => relaunch(&i),
+        None => Ok(()),
+    }
 }
 
-async fn event_loop(term: &mut Term, paths: Paths) -> Result<()> {
+/// Replaces this process with the clashtop an update just installed.
+fn relaunch(i: &update::Installed) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let exe = i.dir.join("clashtop");
+    let err = std::process::Command::new(&exe)
+        .args([
+            "--after-update",
+            &i.from,
+            if i.core.is_some() { "1" } else { "0" },
+        ])
+        .exec();
+    Err(err).with_context(|| format!("starting {}", exe.display()))
+}
+
+/// Runs until quit; returns the update to relaunch into, if one was installed.
+async fn event_loop(
+    term: &mut Term,
+    paths: Paths,
+    after: Option<app::AfterUpdate>,
+) -> Result<Option<update::Installed>> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut app = App::new(paths, tx);
+    if let Some(a) = after {
+        actions::after_update(&mut app, a);
+    }
     let mut events = EventStream::new();
     let mut draw_tick = tokio::time::interval(Duration::from_millis(100));
     let mut refresh_at = tokio::time::Instant::now();
@@ -194,6 +256,9 @@ async fn event_loop(term: &mut Term, paths: Paths) -> Result<()> {
             }
             _ = draw_tick.tick(), if animating => {}
         }
+        if let Some(i) = app.relaunch.take() {
+            return Ok(Some(i));
+        }
         if app.quit {
             break;
         }
@@ -212,7 +277,7 @@ async fn event_loop(term: &mut Term, paths: Paths) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn run_external(ext: &External) -> bool {

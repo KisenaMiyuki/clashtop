@@ -268,8 +268,9 @@ pub fn start_stop(app: &mut App) {
 
 pub fn start_core(app: &mut App) {
     let Some(bin) = app.core.bin.clone() else {
-        // first run: fetch the managed core, then start it
-        upgrade_core(app, true);
+        // nothing is downloaded: say where clashtop looked
+        let why = core_missing(app);
+        app.toast(why, true);
         return;
     };
     // another core on clashtop's ports: say who, and that f moves clashtop
@@ -517,96 +518,122 @@ pub fn restart_core(app: &mut App) {
     });
 }
 
+/// Why there is no core to start: a `core.path` that doesn't exist, or none anywhere.
+pub fn core_missing(app: &App) -> String {
+    match &app.settings.v.core_path {
+        Some(p) => tf(
+            "core-path-missing",
+            &[("path", (&crate::paths::Paths::pretty(p)).into())],
+        ),
+        None => t("core-where-to-put"),
+    }
+}
+
+// ───────────── updates ─────────────
+
+/// Looks up clashtop's latest release for the settings button.
 pub fn fetch_latest(app: &mut App) {
-    if app.is_busy("latest") {
+    if app.is_busy("latest") || !crate::update::enabled() {
         return;
     }
     let tx = app.tx.clone();
     let mirror = app.settings.v.mirror.clone();
     spawn_busy(app, "latest", async move {
-        let r = crate::core::latest_release(&mirror)
+        let r = crate::update::latest(&mirror)
             .await
             .map_err(|e| short_err(&e));
         let _ = tx.send(Msg::Latest(r));
     });
 }
 
-/// The settings button: download the latest release and restart onto it.
-/// With `then_start`, the first-run download that `s` triggers.
-pub fn upgrade_core(app: &mut App, then_start: bool) {
-    if app.is_busy("core") {
+/// The settings button: check, then ask before updating, because the core
+/// restarts and clashtop reopens.
+pub fn update_clashtop(app: &mut App) {
+    if !crate::update::enabled() {
+        app.toast(t("update-packaged"), true);
         return;
     }
-    if let Some(b) = &app.core.bin {
-        if b.source == Source::External {
-            app.toast(
-                tf(
-                    "core-external-not-updated",
-                    &[("path", (&b.path.display().to_string()).into())],
-                ),
-                true,
-            );
-            return;
+    if app.is_busy("update") || app.is_busy("latest") {
+        return;
+    }
+    match app.update.latest.clone() {
+        Some(rel) if rel.is_newer() => {
+            app.popup = Some(Popup::Confirm(Confirm {
+                text: tf("update-confirm", &[("version", (&rel.tag).into())]),
+                note: Some(t("update-confirm-note")),
+                action: Pending::Update(rel),
+            }));
         }
+        Some(rel) => app.toast(
+            tf("update-is-latest", &[("version", (&rel.tag).into())]),
+            false,
+        ),
+        // not looked up yet, or the lookup failed: try again
+        None => fetch_latest(app),
+    }
+}
+
+/// Downloads and installs a release over this install, restarts the core
+/// when the update replaced the one it runs, then has clashtop relaunch.
+fn install_update(app: &mut App, rel: crate::update::Release) {
+    if app.is_busy("update") {
+        return;
     }
     let tx = app.tx.clone();
-    let mirror = app.settings.v.mirror.clone();
     let paths = app.paths.clone();
-    let installed = app.core.version.clone();
-    let start = then_start || app.core.status.running;
     let sup = app.core.sup;
-    spawn_busy(app, "core", async move {
-        let rel = match crate::core::latest_release(&mirror).await {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = tx.send(Msg::Latest(Err(short_err(&e))));
-                let _ = tx.send(Msg::Upgraded(Err(format!(
-                    "{} · {}",
-                    short_err(&e),
-                    t("core-offline-install-hint")
-                ))));
-                return;
+    let running = app.core.status.running;
+    let bin = app.core.bin.clone();
+    spawn_busy(app, "update", async move {
+        let r = async {
+            let dir = crate::update::install_dir()?;
+            let data = crate::update::download(&rel).await?;
+            let tag = rel.tag.clone();
+            let d2 = dir.clone();
+            let i = tokio::task::spawn_blocking(move || crate::update::install(&data, &tag, &d2))
+                .await??;
+            // the new mihomo takes over only once the core restarts
+            let ours = bin.is_some_and(|b| b.path == dir.join("mihomo"));
+            if i.core.is_some() && running && ours {
+                let bin = dir.join("mihomo");
+                tokio::task::spawn_blocking(move || crate::core::restart(sup, &bin, &paths))
+                    .await??;
             }
-        };
-        let _ = tx.send(Msg::Latest(Ok(rel.clone())));
-        if installed.as_deref() == Some(rel.tag.as_str()) {
-            let _ = tx.send(Msg::Toast(
-                tf("core-is-latest", &[("version", (&rel.tag).into())]),
-                true,
-            ));
-            return;
+            Ok::<_, anyhow::Error>(i)
         }
-        let r = crate::core::download_and_install(&rel, &paths)
-            .await
-            .map_err(|e| format!("{e:#}"));
-        if r.is_ok() && start {
-            let p2 = paths.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                let bin = p2.managed_core();
-                crate::core::restart(sup, &bin, &p2)
-            })
-            .await;
-        }
-        let _ = tx.send(Msg::Upgraded(r));
-        tokio::time::sleep(Duration::from_millis(800)).await;
-        let _ = tx.send(Msg::CoreActed);
+        .await
+        .map_err(|e| format!("{} · {}", short_err(&e), t("update-manual-hint")));
+        let _ = tx.send(Msg::Updated(r));
     });
 }
 
-pub fn on_upgraded(app: &mut App, r: Result<String, String>) {
+pub fn on_updated(app: &mut App, r: Result<crate::update::Installed, String>) {
     match r {
-        Ok(v) => {
-            app.core.version = Some(v);
-            app.core.bin = Some(crate::core::Binary {
-                path: app.paths.managed_core(),
-                source: Source::Managed,
-            });
-            // a new binary has no file capabilities: TUN would fail at the next start
-            if app.settings.v.tun && !crate::core::is_root() {
-                app.popup = Some(Popup::Cap);
-            }
-        }
+        Ok(i) => app.relaunch = Some(i),
         Err(e) => app.toast(e, true),
+    }
+}
+
+/// In the new clashtop, right after an update: say so, and ask for the
+/// capability again if TUN is on, because the new mihomo file lacks it.
+pub fn after_update(app: &mut App, a: crate::app::AfterUpdate) {
+    app.toast(
+        tf(
+            "updated-from",
+            &[
+                ("from", (&format!("v{}", a.from)).into()),
+                ("to", (&format!("v{}", crate::update::CURRENT)).into()),
+            ],
+        ),
+        false,
+    );
+    let bundled = app
+        .core
+        .bin
+        .as_ref()
+        .is_some_and(|b| b.source == Source::Bundled);
+    if a.core_replaced && bundled && app.settings.v.tun && !crate::core::is_root() {
+        app.popup = Some(Popup::Cap);
     }
 }
 
@@ -657,6 +684,7 @@ pub fn close_all(app: &mut App, confirmed: bool) {
 pub fn run_pending(app: &mut App, p: Pending) {
     match p {
         Pending::StopCore => stop_core(app),
+        Pending::Update(rel) => install_update(app, rel),
         Pending::CloseAll => close_all(app, true),
         Pending::DeleteProfile(name) => delete_profile(app, &name),
     }

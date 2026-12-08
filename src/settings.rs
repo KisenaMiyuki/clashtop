@@ -94,10 +94,10 @@ pub const DEFS: &[Def] = &[
         kind: DefKind::Choice(&[("\"24h\"", "=24h"), ("\"12h\"", "=12h"), ("\"off\"", "off")]),
     },
     Def {
-        key: "core.upgrade",
+        key: "update",
         cat: 0,
-        name: "mihomo-core",
-        desc: "setting-desc-core-upgrade",
+        name: "updates",
+        desc: "setting-desc-update",
         default: "",
         kind: DefKind::Action,
     },
