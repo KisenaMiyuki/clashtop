@@ -432,7 +432,7 @@ pub fn help(g: &mut Canvas, app: &App) {
     };
     let h = ((lines(&col_a).max(lines(&col_b)) + 2 + if full { 0 } else { 2 }) as u16).min(g.h - 2);
     let (x, y) = center(g, w, h);
-    let ver = format!("clashtop {}", env!("CARGO_PKG_VERSION"));
+    let ver = format!("clashtop {}", crate::update::long_version());
     g.boxed(
         x,
         y,

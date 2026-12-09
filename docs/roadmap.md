@@ -4,7 +4,7 @@ Requests and planned work after the MVP, in the order they should be done. Each 
 
 Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). Item 1 added 2026-12-03.
 
-**Status:** item 1 is built (2026-12-07). Item 2 is built for Linux (2026-12-08); the commit in `--version` is its last piece. Item 3 is next. The macOS build is [optional](#optional-macos-build) (2026-12-09).
+**Status:** item 1 is built (2026-12-07). Item 2 is built for Linux (2026-12-08, the commit in `--version` 2026-12-09). Item 3 is next. The macOS build is [optional](#optional-macos-build) (2026-12-09).
 
 ## 1. Only the tracked core: warn about other cores, never control them
 
@@ -56,7 +56,7 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
 
 **Why second:** every later item needs testing on real machines, and today a test build means someone builds it by hand. Automated builds make every later fix one tag away from the people testing it.
 
-Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026-12-08): `.github/workflows/release.yml` for a tag, `build.yml` for the archives, `mihomo-bump.yml` for the core; the [implementation notes](implementation-notes.md#core-distribution) describe the bundled core and the in-app update. The commit in `--version` is still to do. The macOS build became an [optional item](#optional-macos-build) on 2026-12-09.
+Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026-12-08): `.github/workflows/release.yml` for a tag, `build.yml` for the archives, `mihomo-bump.yml` for the core; the [implementation notes](implementation-notes.md#core-distribution) describe the bundled core and the in-app update. The commit in `--version` was added 2026-12-09. The macOS build became an [optional item](#optional-macos-build) on 2026-12-09.
 
 - **Versioning: CalVer, `YY.M.MINOR` (changed 2026-12-07 from SemVer).**
   - `YY` is the two-digit year and `M` the month with no leading zero. Cargo only accepts SemVer syntax, which forbids leading zeros: `26.1.0` is valid, `26.01.0` is rejected.
@@ -80,7 +80,7 @@ Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026
 - **In-app update of the whole install (decided 2026-12-08).** The **updates** button in settings and `clashtop update` install the latest release over this one: a CalVer "newer than" check, SHA-256 verification, a test run of both new binaries, a swap by rename, TUN turned off before the core restarts (the new file has no capabilities), a relaunch, and one neutral toast with the result and `T` to grant the capability again. It needs a writable install folder and says so otherwise; packaged builds turn it off with `--no-default-features`.
 - **Checks before building:** the tag must match `version` in `Cargo.toml`, and the existing CI (tests, clippy, locale checks) must pass on the tagged commit.
 - **Builds between releases:** every push to `main` also builds the binaries and keeps them as workflow artifacts for a few days. They are for testing a fix before it is tagged, not a release channel.
-- **Version string:** `clashtop --version` should include the commit (`26.12.0 (442e38e)`) so a bug report says exactly which build it came from.
+- **Version string (built 2026-12-09):** `clashtop --version` and the help popup include the commit (`26.12.0 (442e38e)`), so a bug report says exactly which build it came from. `build.rs` reads it from git; a build without git shows the version alone, and packagers can set `CLASHTOP_COMMIT`. The version stays the second word, which is what the updater's test run reads.
 - **Later:** a `.deb`, an AUR package and an install script can come once releases are routine.
 
 ## 3. Mouse clicks

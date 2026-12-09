@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         ["-V" | "--version"] => {
-            println!("clashtop {}", env!("CARGO_PKG_VERSION"));
+            println!("clashtop {}", update::long_version());
             Ok(())
         }
         ["paths"] => {
