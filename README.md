@@ -8,13 +8,17 @@ A btop-style terminal UI for [mihomo](https://github.com/MetaCubeX/mihomo): mana
 
 ## Install
 
-One line installs the latest release into `~/apps/clashtop` and links it as `~/.local/bin/clashtop`:
+One line installs the latest release and links it as `~/.local/bin/clashtop`:
 
 ```bash
-v=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/KisenaMiyuki/clashtop/releases/latest); v=${v##*/}; a=$(uname -m | sed s/arm64/aarch64/); o=$(uname -s | tr A-Z a-z | sed s/darwin/macos/); mkdir -p ~/apps/clashtop ~/.local/bin && curl -fsSL "https://github.com/KisenaMiyuki/clashtop/releases/download/$v/clashtop-$v-$a-$o.tar.gz" | tar -xz --strip-components=1 -C ~/apps/clashtop && ln -sf ~/apps/clashtop/clashtop ~/.local/bin/clashtop
+d=${INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/clashtop/app}; v=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/KisenaMiyuki/clashtop/releases/latest); v=${v##*/}; a=$(uname -m | sed s/arm64/aarch64/); o=$(uname -s | tr A-Z a-z | sed s/darwin/macos/); mkdir -p "$d" ~/.local/bin && curl -fsSL "https://github.com/KisenaMiyuki/clashtop/releases/download/$v/clashtop-$v-$a-$o.tar.gz" | tar -xz --strip-components=1 -C "$d" && ln -sf "$d/clashtop" ~/.local/bin/clashtop
 ```
 
-It finds the latest tag, picks the archive for your CPU and system (`x86_64` or `aarch64`, `linux`), and extracts it with `mihomo` beside `clashtop`. Running it again installs the latest release over the same folder, even while the core runs; restart the core (`r`) to use the new one, and press `T` to grant TUN its capability again. If `clashtop` isn't found afterwards, add `~/.local/bin` to your `PATH`. The one-liner doesn't check `SHA256SUMS`; the in-app update does.
+It finds the latest tag, picks the archive for your CPU and system (`x86_64` or `aarch64`, `linux`), and extracts it into `~/.local/share/clashtop/app`, with `mihomo` beside `clashtop`. That folder sits next to clashtop's own data (profiles and mihomo's working files) but holds only the program. To put it elsewhere, set an absolute path first, such as `INSTALL_DIR=~/apps/clashtop;` before the command.
+
+- **Again:** running it again installs the latest release over the same folder, even while the core runs. Restart the core (`r`) to use the new one, and press `T` if you use TUN, to grant the new file its capability.
+- **`PATH`:** if `clashtop` isn't found afterwards, `~/.local/bin` isn't on your `PATH`. macOS never adds it, and some Linux setups add it only at login once the folder exists. Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc`.
+- **Checksums:** the one-liner doesn't check `SHA256SUMS`; the in-app update does.
 
 Or download the archive for your machine from the [releases page](https://github.com/KisenaMiyuki/clashtop/releases), `clashtop-vYY.M.MINOR-x86_64-linux.tar.gz` or `-aarch64-linux`, and extract it wherever you keep programs:
 
@@ -36,6 +40,22 @@ clashtop never downloads or upgrades mihomo by itself. A newer mihomo comes with
 ### Updating
 
 The **updates** button in settings (`o`, general section), or `clashtop update`, installs the latest clashtop release over this one. It checks clashtop's GitHub releases, downloads the archive for your machine, verifies its SHA-256, test-runs the new `clashtop` and `mihomo`, and swaps each file in by rename. Then it restarts the core and reopens clashtop on the new version, with one toast giving the result. If TUN was on, it is turned off first, because the new mihomo file needs the capability again (`T` grants it). It replaces only files the install already has, so a `clashtop` you copied on its own stays on its own. The install folder must be writable by you; if it isn't, update the way you installed it, or extract the new archive over it yourself. `core.download_mirror` in `settings.toml` sets a URL prefix for downloads, for networks where GitHub is hard to reach.
+
+### Uninstalling
+
+This stops the core (the systemd unit, or the background process), removes the unit, the program folder and the link. Your settings, profiles and logs stay:
+
+```bash
+d=${INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/clashtop/app}; systemctl --user disable --now clashtop-mihomo.service 2>/dev/null; rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/clashtop-mihomo.service"; systemctl --user daemon-reload 2>/dev/null; pkill -f "$d/mihomo"; rm -rf "$d" ~/.local/bin/clashtop
+```
+
+Then remove `source ~/.config/clashtop/proxy.env` from your shell's startup file if you added it, and open a new shell. If you also want your settings, subscriptions, overrides, custom rules and logs gone:
+
+```bash
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/clashtop" "${XDG_DATA_HOME:-$HOME/.local/share}/clashtop" "${XDG_STATE_HOME:-$HOME/.local/state}/clashtop"
+```
+
+If you granted mihomo a capability for TUN, it went with the file. Nothing else is left: clashtop changes no system files.
 
 ### Building from source
 
@@ -92,7 +112,7 @@ Other mihomo and Clash cores are found from the outside: processes inside WSL, a
 `T` turns TUN on through mihomo's API, then reads the config back, because the switch can succeed while creating the interface fails. mihomo needs `CAP_NET_ADMIN` for TUN. If the running core lacks it, clashtop shows the fix and runs it for you when you press `s` in that popup:
 
 ```bash
-sudo setcap cap_net_admin,cap_net_bind_service+ep ~/apps/clashtop-v26.12.0-x86_64-linux/mihomo
+sudo setcap cap_net_admin,cap_net_bind_service+ep ~/.local/share/clashtop/app/mihomo
 ```
 
 An update replaces the file, which drops the capability. So the update turns TUN off before the core restarts, and its toast says to press `T` to grant the capability again.
