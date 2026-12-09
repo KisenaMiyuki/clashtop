@@ -4,7 +4,7 @@ Requests and planned work after the MVP, in the order they should be done. Each 
 
 Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). Item 1 added 2026-12-03.
 
-**Status:** item 1 is built (2026-12-07). Item 2 is built for Linux (2026-12-08, the commit in `--version` 2026-12-09). Item 3 is next. The macOS build is [optional](#optional-macos-build) (2026-12-09).
+**Status:** item 1 is built (2026-12-07). Item 2 is built for Linux (2026-12-08, the commit in `--version` 2026-12-09). Item 3 is built (2026-12-09). Item 4 is next. The macOS build is [optional](#optional-macos-build) (2026-12-09).
 
 ## 1. Only the tracked core: warn about other cores, never control them
 
@@ -84,6 +84,8 @@ Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026
 - **Later:** a `.deb`, an AUR package and an install script can come once releases are routine.
 
 ## 3. Mouse clicks
+
+**Built 2026-12-09.** What each click does, and the choices made while building, are in the [implementation notes](implementation-notes.md#mvp-status) under "Mouse clicks, as built". Text selection is Shift+drag, said in the help popup; there is no setting to turn mouse capture off.
 
 **Why third:** it is a bug as users see it. clashtop turns on mouse capture, so the terminal stops handling the mouse itself, but only the scroll wheel does anything (`keys::on_mouse` handles `ScrollUp` and `ScrollDown` and nothing else). Clicking a tab, a node or a button is silently ignored.
 

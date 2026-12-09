@@ -1,12 +1,14 @@
 //! Screen 1: traffic graph, core, profile, proxy groups, network, top hosts.
 
-use crate::app::App;
+use crossterm::event::KeyCode;
+
+use crate::app::{App, Click, Screen};
 use crate::core::Source;
 use crate::i18n::{t, tf};
 use crate::platform::Kind;
 use crate::text::{self, fmt_bytes, fmt_speed, fmt_uptime, nice_max};
 
-use super::canvas::{BoxOpts, Canvas, Part, p, pb};
+use super::canvas::{BoxOpts, Canvas, Part, on_all, p, pb};
 use super::{Kv, Val, delay_cell, key, kv, kv_lines, mode_color, spin, ttl};
 
 pub fn draw(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
@@ -41,24 +43,27 @@ pub fn draw(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
 
 fn traffic(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     let shared = app.settings.v.traffic_shared;
-    let scale_seg = vec![
-        pb("S", g.t.hi),
-        p(
-            format!(
-                " {}",
-                t(if shared {
-                    "shared-scale"
-                } else {
-                    "separate-scales"
-                })
+    let scale_seg = on_all(
+        vec![
+            pb("S", g.t.hi),
+            p(
+                format!(
+                    " {}",
+                    t(if shared {
+                        "shared-scale"
+                    } else {
+                        "separate-scales"
+                    })
+                ),
+                g.t.fg,
             ),
-            g.t.fg,
-        ),
-    ];
+        ],
+        Click::Key(KeyCode::Char('S')),
+    );
     let rate_seg = vec![
-        pb("- ", g.t.hi),
+        pb("- ", g.t.hi).on(Click::Key(KeyCode::Char('-'))),
         p(app.refresh_label(), g.t.fg),
-        pb(" +", g.t.hi),
+        pb(" +", g.t.hi).on(Click::Key(KeyCode::Char('+'))),
     ];
     let col = g.t.box_traffic;
     g.boxed(
@@ -248,6 +253,10 @@ fn core_card(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         },
         key(g, "T", "=tun"),
     ];
+    if app.worst_other().is_some() {
+        // the card shows the other core's tag; a click repeats its warning
+        g.hit(x, y, w as usize, h as usize, Click::Key(KeyCode::Char('w')));
+    }
     g.boxed(
         x,
         y,
@@ -669,6 +678,9 @@ fn groups_mini(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         let Some(pr) = app.proxies.get(name) else {
             continue;
         };
+        if let Some(gi) = app.groups.iter().position(|n| n == name) {
+            g.hit(x + 1, yy, w as usize - 2, 1, Click::OpenGroup(gi));
+        }
         g.tx_fit(ix, yy, name, nw, g.t.title, true);
         if tw > 0 {
             g.tx_fit(ix + nw as i32, yy, &pr.kind, tw, g.t.dim, false);
@@ -703,6 +715,7 @@ fn groups_mini(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
             parts.push(p(hidden.to_string(), g.t.fg));
             parts.push(p(format!(" {}", t("more")), g.t.dim));
         }
+        g.hit(x + 1, yy, w as usize - 2, 1, Click::Screen(Screen::Proxies));
         g.line(ix, yy, iw.saturating_sub(6), &parts);
         g.rline(ix, yy, iw, &[p("²", g.t.hi), p(t("all"), g.t.fg)]);
     }

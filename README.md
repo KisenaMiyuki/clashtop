@@ -128,7 +128,7 @@ python3 tools/missing_ids.py     # message ids the code uses that English lacks
 
 | Path | Contents |
 | --- | --- |
-| [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: releases, mouse clicks, card widths, subscription details and quick actions, more themes |
+| [`docs/roadmap.md`](docs/roadmap.md) | What comes next, in order: card widths, subscription details and quick actions, more themes; an optional macOS build |
 | [`docs/implementation-notes.md`](docs/implementation-notes.md) | Every design decision and pitfall: rendering, the config layers, TUN, platforms, settings, languages, core distribution, MVP status |
 | [`docs/mockup/index.html`](docs/mockup/index.html) | Interactive mockup of the full design, drawn cell by cell. Open it in a browser |
 | [`packaging/mihomo.toml`](packaging/mihomo.toml) | The mihomo version and file hashes each release bundles; a daily workflow opens a pull request when upstream releases a newer one |

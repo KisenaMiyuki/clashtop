@@ -724,5 +724,6 @@ other-port-taken = port { $port } is taken
 free-ports = free ports
 help-other-warning = why: the other-core warning
 help-free-ports = move to free ports
+help-select-text = select text to copy
 offline-core-not-running = clashtop's core isn't running
 offline-port-not-ours = port { $port } is held by another program

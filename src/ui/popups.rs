@@ -1,7 +1,9 @@
 //! Mode, help, confirm, capability and core-stopped popups.
 
 use crate::actions::{MODES, mode_name};
-use crate::app::{App, Confirm};
+use crossterm::event::KeyCode;
+
+use crate::app::{App, Click, Confirm};
 use crate::i18n::{t, tf};
 use crate::text;
 
@@ -16,6 +18,7 @@ pub fn mode(g: &mut Canvas, app: &App, cur: usize) {
     let w = (g.w - 4).min(50);
     let h = 9;
     let (x, y) = center(g, w, h);
+    g.hit(x, y, w as usize, h as usize, Click::Inside);
     g.boxed(
         x,
         y,
@@ -36,6 +39,7 @@ pub fn mode(g: &mut Canvas, app: &App, cur: usize) {
     ];
     for (i, m) in MODES.iter().enumerate() {
         let yy = y + 2 + i as i32;
+        g.hit(x + 1, yy, w as usize - 2, 1, Click::Mode(i));
         let sel = i == cur;
         if sel {
             g.bg_row(x + 1, yy, w as usize - 2, g.t.sel_bg);
@@ -104,10 +108,11 @@ pub fn confirm(g: &mut Canvas, c: &Confirm) {
         ky,
         w as usize - 6,
         &[
-            pb("y", g.t.hi),
-            p(format!(" {}    ", t("yes")), g.t.fg),
-            pb("n", g.t.hi),
-            p(format!(" {}", t("no")), g.t.fg),
+            pb("y", g.t.hi).on(Click::Key(KeyCode::Char('y'))),
+            p(format!(" {}", t("yes")), g.t.fg).on(Click::Key(KeyCode::Char('y'))),
+            p("    ", g.t.fg),
+            pb("n", g.t.hi).on(Click::Key(KeyCode::Char('n'))),
+            p(format!(" {}", t("no")), g.t.fg).on(Click::Key(KeyCode::Char('n'))),
         ],
     );
 }
@@ -118,6 +123,7 @@ pub fn cap(g: &mut Canvas, app: &App) {
     let (x, y) = center(g, w, h);
     let iw = w as usize - 6;
     let cx = x + 3;
+    g.hit(x, y, w as usize, h as usize, Click::Inside);
     g.boxed(
         x,
         y,
@@ -256,6 +262,9 @@ pub fn stopped(g: &mut Canvas, app: &App) {
     if !taken.is_empty() {
         bottom.push(key(g, "f", "free-ports"));
     }
+    // a click anywhere on it does what it most needs; its key hints still win
+    let k = if taken.is_empty() { 's' } else { 'f' };
+    g.hit(x, y, w as usize, h as usize, Click::Key(KeyCode::Char(k)));
     g.boxed(
         x,
         y,
@@ -327,6 +336,7 @@ pub fn help(g: &mut Canvas, app: &App) {
             ("s", "start-or-stop-core"),
             ("w", "help-other-warning"),
             ("f", "help-free-ports"),
+            ("⇧ drag", "help-select-text"),
             ("o , F2", "settings"),
             ("O", "theme"),
             ("?", "help"),
@@ -433,6 +443,7 @@ pub fn help(g: &mut Canvas, app: &App) {
     let h = ((lines(&col_a).max(lines(&col_b)) + 2 + if full { 0 } else { 2 }) as u16).min(g.h - 2);
     let (x, y) = center(g, w, h);
     let ver = format!("clashtop {}", crate::update::long_version());
+    g.hit(x, y, w as usize, h as usize, Click::Inside);
     g.boxed(
         x,
         y,
