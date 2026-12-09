@@ -8,7 +8,15 @@ A btop-style terminal UI for [mihomo](https://github.com/MetaCubeX/mihomo): mana
 
 ## Install
 
-Download the archive for your machine from the [releases page](https://github.com/KisenaMiyuki/clashtop/releases), `clashtop-vYY.M.MINOR-x86_64-linux.tar.gz` or `-aarch64-linux`, and extract it wherever you keep programs:
+One line installs the latest release into `~/apps/clashtop` and links it as `~/.local/bin/clashtop`:
+
+```bash
+v=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/KisenaMiyuki/clashtop/releases/latest); v=${v##*/}; a=$(uname -m | sed s/arm64/aarch64/); o=$(uname -s | tr A-Z a-z | sed s/darwin/macos/); mkdir -p ~/apps/clashtop ~/.local/bin && curl -fsSL "https://github.com/KisenaMiyuki/clashtop/releases/download/$v/clashtop-$v-$a-$o.tar.gz" | tar -xz --strip-components=1 -C ~/apps/clashtop && ln -sf ~/apps/clashtop/clashtop ~/.local/bin/clashtop
+```
+
+It finds the latest tag, picks the archive for your CPU and system (`x86_64` or `aarch64`, `linux`), and extracts it with `mihomo` beside `clashtop`. Running it again installs the latest release over the same folder, even while the core runs; restart the core (`r`) to use the new one, and press `T` to grant TUN its capability again. If `clashtop` isn't found afterwards, add `~/.local/bin` to your `PATH`. The one-liner doesn't check `SHA256SUMS`; the in-app update does.
+
+Or download the archive for your machine from the [releases page](https://github.com/KisenaMiyuki/clashtop/releases), `clashtop-vYY.M.MINOR-x86_64-linux.tar.gz` or `-aarch64-linux`, and extract it wherever you keep programs:
 
 ```bash
 tar -xzf clashtop-v26.12.0-x86_64-linux.tar.gz -C ~/apps
