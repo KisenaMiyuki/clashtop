@@ -1,0 +1,54 @@
+name: pr-build
+
+# Builds the release archives for every pull request, so a change can be tried
+# without a local build: open the run (linked from the PR comment, or the
+# Checks tab) and download the archive for your platform from "Artifacts".
+# Downloading needs a GitHub sign-in, and the archives are kept for 7 days.
+#
+# This uses plain `pull_request`, never `pull_request_target`: a fork's code
+# is built with a read-only token and no secrets. Only same-repo PRs get the
+# comment, because a fork's token cannot write to the PR.
+on:
+  pull_request:
+
+concurrency:
+  group: pr-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      version: pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+      retention-days: 7
+
+  comment:
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Create or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker='<!-- clashtop-pr-build -->'
+          cat > body.md <<BODY
+          $marker
+          **Test build for \`${SHA:0:7}\`**: [download the archives]($RUN_URL#artifacts) (x86_64-linux and aarch64-linux, under *Artifacts* at the bottom of the run page; GitHub sign-in required, kept for 7 days).
+          BODY
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+                 --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@body.md
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@body.md
+          fi
