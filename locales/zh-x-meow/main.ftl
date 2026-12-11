@@ -691,5 +691,6 @@ other-port-taken = 猫洞 { $port } 被占了
 free-ports = 换猫洞
 help-other-warning = 为啥：别的猫的警告
 help-free-ports = 换个空猫洞
+help-select-text = 用爪子圈文字来复制
 offline-core-not-running = clashtop 的猫主子没在跑
 offline-port-not-ours = 猫洞 { $port } 被别的程序占着

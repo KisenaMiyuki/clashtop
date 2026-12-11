@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         ["-V" | "--version"] => {
-            println!("clashtop {}", env!("CARGO_PKG_VERSION"));
+            println!("clashtop {}", update::long_version());
             Ok(())
         }
         ["paths"] => {
@@ -240,7 +240,9 @@ async fn event_loop(
     let mut draw_tick = tokio::time::interval(Duration::from_millis(100));
     let mut refresh_at = tokio::time::Instant::now();
     loop {
-        term.draw(|f| ui::draw(f, &app))?;
+        let mut hits = Vec::new();
+        term.draw(|f| hits = ui::draw(f, &app))?;
+        app.hits = hits;
         let animating = !app.busy.is_empty() || app.px.testing.is_some();
         tokio::select! {
             ev = events.next() => match ev {

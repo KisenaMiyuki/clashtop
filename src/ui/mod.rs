@@ -9,14 +9,17 @@ mod settings_view;
 
 use ratatui::Frame;
 
-use crate::app::{App, Popup, Screen};
+use crossterm::event::KeyCode;
+
+use crate::app::{App, Click, Hit, Popup, Screen};
 use crate::i18n::t;
 use crate::settings::Clock;
 use crate::text::{self, SUPERSCRIPT, fmt_short};
 use crate::theme::Rgb;
 use canvas::{Canvas, Part, p, parts_width, pb};
 
-pub fn draw(f: &mut Frame, app: &App) {
+/// Draws a frame and returns its click targets.
+pub fn draw(f: &mut Frame, app: &App) -> Vec<Hit> {
     let pal = app.pal.clone();
     let buf = f.buffer_mut();
     let mut g = Canvas::new(buf, &pal);
@@ -24,7 +27,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     if g.w < 40 || g.h < 12 {
         let msg = t("terminal-too-small");
         g.tx(0, 0, &text::truncate(&msg, g.w as usize), g.t.warn, true);
-        return;
+        return Vec::new();
     }
     header(&mut g, app);
     let (x, y, w, h) = (0, 1, g.w, g.h - 2);
@@ -40,6 +43,10 @@ pub fn draw(f: &mut Frame, app: &App) {
         popups::stopped(&mut g, app);
     }
     footer(&mut g, app);
+    if app.popup.is_some() {
+        // a popup takes every click; one outside it closes it (keys::on_click)
+        g.hits.clear();
+    }
     match &app.popup {
         Some(Popup::Mode(cur)) => popups::mode(&mut g, app, *cur),
         Some(Popup::Help) => popups::help(&mut g, app),
@@ -48,16 +55,35 @@ pub fn draw(f: &mut Frame, app: &App) {
         Some(Popup::Settings) => settings_view::draw(&mut g, app),
         None => {}
     }
+    g.hits
 }
 
 // ───────────── shared pieces ─────────────
 
-/// `k label` key hint for a box border.
+/// `k label` key hint for a box border. A click on it presses the key,
+/// except for hints that stand for several keys (`←→`, `↑↓`).
 pub fn key(g: &Canvas, k: &str, label_id: &str) -> Vec<Part> {
-    vec![
+    let v = vec![
         pb(k, g.t.hi),
         p(format!(" {}", crate::i18n::label(label_id)), g.t.fg),
-    ]
+    ];
+    match key_code(k) {
+        Some(c) => canvas::on_all(v, Click::Key(c)),
+        None => v,
+    }
+}
+
+/// The key a hint names.
+pub fn key_code(k: &str) -> Option<KeyCode> {
+    let mut cs = k.chars();
+    match (k, cs.next(), cs.next()) {
+        ("enter", ..) => Some(KeyCode::Enter),
+        ("esc", ..) => Some(KeyCode::Esc),
+        ("tab", ..) => Some(KeyCode::Tab),
+        ("space", ..) => Some(KeyCode::Char(' ')),
+        (_, Some(c), None) => Some(KeyCode::Char(c)),
+        _ => None,
+    }
 }
 
 /// Box title, with the screen's key number as a superscript.
@@ -211,6 +237,7 @@ fn header(g: &mut Canvas, app: &App) {
         if act {
             g.bg_row(x, 0, tw, g.t.sel_bg);
         }
+        g.hit(x, 0, tw, 1, Click::Screen(s));
         let n = s.key();
         g.tx(
             x + 1,
@@ -231,11 +258,17 @@ fn header(g: &mut Canvas, app: &App) {
     let mode = app.mode();
     let items: Vec<Vec<Part>> = vec![
         vec![pb(clock, g.t.title)],
-        vec![
-            p(format!("{} ", t("mode")), g.t.dim),
-            pb(crate::actions::mode_name(&mode), mode_color(g, &mode)),
-        ],
-        vec![p("tun ", g.t.dim), tun_glyph(g, app)],
+        canvas::on_all(
+            vec![
+                p(format!("{} ", t("mode")), g.t.dim),
+                pb(crate::actions::mode_name(&mode), mode_color(g, &mode)),
+            ],
+            Click::Key(KeyCode::Char('m')),
+        ),
+        canvas::on_all(
+            vec![p("tun ", g.t.dim), tun_glyph(g, app)],
+            Click::Key(KeyCode::Char('T')),
+        ),
         vec![
             p("↓", crate::theme::grad(&g.t.g_down, 1.0)),
             p(format!("{} ", fmt_short(app.traffic.down as f64)), g.t.fg),
@@ -301,7 +334,11 @@ fn footer(g: &mut Canvas, app: &App) {
     for (k, l) in &hints {
         g.tx(rx, y, k, g.t.hi, true);
         g.tx(rx + 1, y, &format!(" {l}"), g.t.dim, false);
-        rx += (text::width(k) + text::width(l) + 2) as i32;
+        let kw = text::width(k) + text::width(l) + 1;
+        if let Some(c) = key_code(k) {
+            g.hit(rx, y, kw, 1, Click::Key(c));
+        }
+        rx += kw as i32 + 1;
     }
     if let Some(toast) = &app.toast {
         let room = w.saturating_sub(hw + left + 6);
@@ -329,5 +366,21 @@ fn footer(g: &mut Canvas, app: &App) {
                 g.tx(bx + 2, by + 1 + i as i32, l, color, false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_hints_name_their_key() {
+        assert_eq!(key_code("enter"), Some(KeyCode::Enter));
+        assert_eq!(key_code("space"), Some(KeyCode::Char(' ')));
+        assert_eq!(key_code("U"), Some(KeyCode::Char('U')));
+        assert_eq!(key_code("/"), Some(KeyCode::Char('/')));
+        // hints for several keys aren't clickable
+        assert_eq!(key_code("←→"), None);
+        assert_eq!(key_code("u U"), None);
     }
 }

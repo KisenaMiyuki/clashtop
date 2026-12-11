@@ -691,5 +691,6 @@ other-port-taken = 連接埠 { $port } 已被佔用
 free-ports = 換連接埠
 help-other-warning = 原因：其他核心的警告
 help-free-ports = 換到空閒連接埠
+help-select-text = 選取文字以複製
 offline-core-not-running = clashtop 的核心未執行
 offline-port-not-ours = 連接埠 { $port } 被其他程式佔用

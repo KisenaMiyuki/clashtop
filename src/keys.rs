@@ -1,9 +1,9 @@
 //! Keyboard and mouse input.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use crate::actions::{self as act, MODES};
-use crate::app::{App, Edit, Input, InputFor, Popup, SORTS, Screen};
+use crate::app::{App, Click, Edit, Input, InputFor, Popup, SORTS, Screen};
 use crate::i18n::{t, tf};
 use crate::settings::{self, CATEGORIES, DEFS, DefKind};
 
@@ -536,6 +536,115 @@ fn edit_key(app: &mut App, d: &settings::Def, k: KeyEvent) {
     }
 }
 
+// ───────────── clicks ─────────────
+
+/// A left click at a cell: runs the topmost target there. With a popup
+/// open, a click outside it closes it, as `esc` would.
+fn on_press(app: &mut App, x: u16, y: u16) {
+    let (x, y) = (x as i32, y as i32);
+    match &app.input {
+        // typing a URL: a stray click must not lose it
+        Some(Input {
+            for_: InputFor::AddProfile,
+            ..
+        }) => return,
+        // a filter stays as typed, as with enter
+        Some(_) => app.input = None,
+        None => {}
+    }
+    let hit = app
+        .hits
+        .iter()
+        .rev()
+        .find(|h| x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h)
+        .map(|h| h.click);
+    match hit {
+        Some(c) => on_click(app, c),
+        None => match app.popup {
+            Some(Popup::Mode(_) | Popup::Help | Popup::Cap) => app.popup = None,
+            Some(Popup::Settings) if app.st.edit.is_none() => app.popup = None,
+            _ => {}
+        },
+    }
+}
+
+pub fn on_click(app: &mut App, c: Click) {
+    let press = |app: &mut App, code: KeyCode| on_key(app, KeyEvent::new(code, KeyModifiers::NONE));
+    match c {
+        Click::Key(code) => press(app, code),
+        Click::Screen(s) => act::go(app, s),
+        Click::Group(i) => {
+            if app.px.g != i {
+                app.px.g = i;
+                app.px.n = 0;
+            }
+            app.px.nodes_focus = false;
+        }
+        Click::Node(i) => {
+            let again = app.px.n == i && app.px.nodes_focus;
+            app.px.n = i;
+            app.px.nodes_focus = true;
+            if again {
+                act::select_node(app);
+            }
+        }
+        Click::OpenGroup(i) => {
+            app.px.g = i;
+            app.px.n = 0;
+            app.px.nodes_focus = false;
+            act::go(app, Screen::Proxies);
+        }
+        Click::Conn(i) => app.cn.sel = i,
+        Click::Profile(i) => {
+            let again = app.pf.sel == i;
+            app.pf.sel = i;
+            if again {
+                act::use_profile(app);
+            }
+        }
+        Click::Rule(i) => {
+            app.rl.sel = i;
+            app.rl.providers_focus = false;
+        }
+        Click::Provider(i) => {
+            app.rl.psel = i;
+            app.rl.providers_focus = true;
+        }
+        Click::LogLevel(l) => app.lg.level = l,
+        Click::Mode(i) => act::set_mode(app, MODES[i]),
+        Click::SettingsTab(cat) => {
+            app.st.edit = None;
+            app.st.i = cat_items(cat)[0];
+        }
+        Click::Setting(i) => {
+            if app.st.i != i {
+                app.st.edit = None;
+                app.st.i = i;
+            }
+        }
+        Click::SettingStep(i, dir) => {
+            app.st.edit = None;
+            app.st.i = i;
+            press(
+                app,
+                if dir < 0 {
+                    KeyCode::Left
+                } else {
+                    KeyCode::Right
+                },
+            );
+        }
+        Click::SettingRun(i) => {
+            if app.st.i != i {
+                app.st.edit = None;
+                app.st.i = i;
+            }
+            press(app, KeyCode::Enter);
+        }
+        Click::Inside => {}
+    }
+}
+
 /// Pasted text goes into whatever is being typed: a filter, a profile URL or
 /// a settings field. Line breaks and other control characters are dropped,
 /// so pasting never submits on its own.
@@ -574,6 +683,7 @@ pub fn on_mouse(app: &mut App, m: MouseEvent) {
     let d: i64 = match m.kind {
         MouseEventKind::ScrollUp => -3,
         MouseEventKind::ScrollDown => 3,
+        MouseEventKind::Down(MouseButton::Left) => return on_press(app, m.column, m.row),
         _ => return,
     };
     if app.popup.is_some() || app.input.is_some() {

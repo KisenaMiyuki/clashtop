@@ -1,7 +1,7 @@
 //! The settings window, options view (btop-like): numbered section tabs,
 //! two-row entries with ◀ ▶ choosers, the description beside them.
 
-use crate::app::App;
+use crate::app::{App, Click};
 use crate::i18n::{label, t, tf};
 use crate::keys::choice_index;
 use crate::settings::{self, CATEGORIES, DEFS, Def, DefKind, TextKind};
@@ -134,6 +134,7 @@ pub fn draw(g: &mut Canvas, app: &App) {
             g.t.warn,
         )]);
     }
+    g.hit(x, y, w as usize, h as usize, Click::Inside);
     g.boxed(
         x,
         y,
@@ -162,6 +163,7 @@ pub fn draw(g: &mut Canvas, app: &App) {
         if on {
             g.bg_row(tx, y + 1, lw, g.t.sel_bg);
         }
+        g.hit(tx, y + 1, lw, 1, Click::SettingsTab(i));
         g.tx(
             tx + 1,
             y + 1,
@@ -206,6 +208,7 @@ pub fn draw(g: &mut Canvas, app: &App) {
     for (k, (i, d)) in items.iter().enumerate().skip(st).take(vis) {
         let yy = y + 4 + ((k - st) * 3) as i32;
         let sel = *i == app.st.i;
+        g.hit(x + 1, yy, lw, 2, Click::Setting(*i));
         if sel {
             g.bg_row(x + 1, yy, lw, g.t.sel_bg);
             g.bg_row(x + 1, yy + 1, lw, g.t.sel_bg);
@@ -227,6 +230,8 @@ pub fn draw(g: &mut Canvas, app: &App) {
                 let vw = text::width(&v).min(lw.saturating_sub(6));
                 let cx = x + 1 + ((lw - vw - 4) / 2) as i32;
                 g.tx(cx, vy, "◀ ", if sel { g.t.hi } else { g.t.dim }, true);
+                g.hit(cx, vy, 2, 1, Click::SettingStep(*i, -1));
+                g.hit(cx + 2 + vw as i32, vy, 2, 1, Click::SettingStep(*i, 1));
                 g.tx(
                     cx + 2,
                     vy,
@@ -311,6 +316,7 @@ pub fn draw(g: &mut Canvas, app: &App) {
                             cx += 1;
                         }
                         g.tx(cx.max(fx) + 1, vy, "↵", g.t.hi, true);
+                        g.hit(cx.max(fx) + 1, vy, 1, 1, Click::SettingRun(*i));
                     }
                     None => {
                         let v = text::truncate(&raw, room);
@@ -320,6 +326,7 @@ pub fn draw(g: &mut Canvas, app: &App) {
                         // the mark shows only on the highlighted entry; its space is always kept
                         if sel {
                             g.tx(fx + vw as i32 + 1, vy, "↵", g.t.hi, true);
+                            g.hit(fx + vw as i32 + 1, vy, 1, 1, Click::SettingRun(*i));
                         }
                     }
                 }
@@ -327,6 +334,13 @@ pub fn draw(g: &mut Canvas, app: &App) {
             DefKind::Action => {
                 let v = format!("[ {} ]", value_label(app, d));
                 let vw = text::width(&v).min(lw);
+                g.hit(
+                    x + 1 + ((lw - vw) / 2) as i32,
+                    vy,
+                    vw,
+                    1,
+                    Click::SettingRun(*i),
+                );
                 g.tx(
                     x + 1 + ((lw - vw) / 2) as i32,
                     vy,

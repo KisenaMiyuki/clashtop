@@ -691,5 +691,6 @@ other-port-taken = ポート { $port } は使用中です
 free-ports = ポート変更
 help-other-warning = 理由：他のコアの警告
 help-free-ports = 空いているポートへ移動
+help-select-text = テキストを選んでコピー
 offline-core-not-running = clashtop のコアは動いていません
 offline-port-not-ours = ポート { $port } は別のプログラムが使用中

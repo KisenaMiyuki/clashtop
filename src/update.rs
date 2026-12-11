@@ -24,6 +24,20 @@ pub const REPO: &str = "KisenaMiyuki/clashtop";
 /// The running version, as in `Cargo.toml`.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
+/// The commit this build came from (7 hex digits), or empty for a build
+/// made without git. Set by build.rs.
+pub const COMMIT: &str = env!("CLASHTOP_COMMIT");
+
+/// `26.12.0 (442e38e)`, or `26.12.0` without a commit. The version stays
+/// the first word, since the updater reads `clashtop --version` that way.
+pub fn long_version() -> String {
+    if COMMIT.is_empty() {
+        CURRENT.to_string()
+    } else {
+        format!("{CURRENT} ({COMMIT})")
+    }
+}
+
 /// Whether this build updates itself.
 pub fn enabled() -> bool {
     cfg!(feature = "self-update")
@@ -302,8 +316,13 @@ fn clashtop_version(bin: &Path) -> Option<String> {
         .stdin(Stdio::null())
         .output()
         .ok()?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    s.split_whitespace().nth(1).map(str::to_string)
+    version_word(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The version in `clashtop 26.12.0 (442e38e)`: the second word, which
+/// is also what releases before the commit was added print.
+fn version_word(out: &str) -> Option<String> {
+    out.split_whitespace().nth(1).map(str::to_string)
 }
 
 /// Checks the unpacked files and moves them over the installed ones.
@@ -399,6 +418,23 @@ fn install_in(archive: &[u8], tag: &str, dir: &Path, stage: &Path) -> Result<Ins
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_is_read_with_or_without_commit() {
+        assert_eq!(
+            version_word("clashtop 26.12.0\n").as_deref(),
+            Some("26.12.0")
+        );
+        assert_eq!(
+            version_word("clashtop 26.12.1 (442e38e)\n").as_deref(),
+            Some("26.12.1")
+        );
+        assert_eq!(
+            version_word(&format!("clashtop {}", long_version())).as_deref(),
+            Some(CURRENT)
+        );
+        assert_eq!(version_word(""), None);
+    }
 
     #[test]
     fn calver_compares_as_numbers() {

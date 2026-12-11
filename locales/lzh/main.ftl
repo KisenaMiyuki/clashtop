@@ -691,5 +691,6 @@ other-port-taken = 埠 { $port } 已為人所據
 free-ports = 徙埠
 help-other-warning = 緣由：他核之警
 help-free-ports = 徙於空埠
+help-select-text = 擇文以錄
 offline-core-not-running = clashtop 之核未行
 offline-port-not-ours = 埠 { $port } 為他程所據

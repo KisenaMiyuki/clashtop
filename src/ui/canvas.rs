@@ -4,6 +4,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier};
 
+use crate::app::{Click, Hit};
 use crate::text::{self, Glyph};
 use crate::theme::{Palette, Rgb, Theme};
 
@@ -13,6 +14,8 @@ pub struct Part {
     pub text: String,
     pub fg: Rgb,
     pub bold: bool,
+    /// Where a line or border segment draws this part, a click does this.
+    pub click: Option<Click>,
 }
 
 pub fn p(text: impl Into<String>, fg: Rgb) -> Part {
@@ -20,6 +23,7 @@ pub fn p(text: impl Into<String>, fg: Rgb) -> Part {
         text: text.into(),
         fg,
         bold: false,
+        click: None,
     }
 }
 
@@ -28,7 +32,20 @@ pub fn pb(text: impl Into<String>, fg: Rgb) -> Part {
         text: text.into(),
         fg,
         bold: true,
+        click: None,
     }
+}
+
+impl Part {
+    pub fn on(mut self, c: Click) -> Part {
+        self.click = Some(c);
+        self
+    }
+}
+
+/// Gives every part the same click.
+pub fn on_all(parts: Vec<Part>, c: Click) -> Vec<Part> {
+    parts.into_iter().map(|p| p.on(c)).collect()
 }
 
 pub fn parts_width(parts: &[Part]) -> usize {
@@ -41,6 +58,8 @@ pub struct Canvas<'a> {
     pub t: &'static Theme,
     pub w: u16,
     pub h: u16,
+    /// Click targets registered while drawing.
+    pub hits: Vec<Hit>,
 }
 
 const SKIP: &str = "";
@@ -54,6 +73,28 @@ impl<'a> Canvas<'a> {
             t: pal.t,
             w: area.width,
             h: area.height,
+            hits: Vec::new(),
+        }
+    }
+
+    /// Makes `[x, x + w) × [y, y + h)` clickable. A later hit wins where
+    /// two overlap.
+    pub fn hit(&mut self, x: i32, y: i32, w: usize, h: usize, click: Click) {
+        if w > 0 && h > 0 {
+            self.hits.push(Hit {
+                x,
+                y,
+                w: w as i32,
+                h: h as i32,
+                click,
+            });
+        }
+    }
+
+    /// Text drawn from `x0` to `x1`, clickable if the part says so.
+    fn part_hit(&mut self, p: &Part, x0: i32, x1: i32, y: i32) {
+        if let Some(c) = p.click {
+            self.hit(x0, y, (x1 - x0).max(0) as usize, 1, c);
         }
     }
 
@@ -177,7 +218,9 @@ impl<'a> Canvas<'a> {
         if total <= w {
             let mut cx = x;
             for p in parts {
+                let x0 = cx;
                 cx = self.tx(cx, y, &p.text, p.fg, p.bold);
+                self.part_hit(p, x0, cx, y);
             }
             return total;
         }
@@ -190,13 +233,16 @@ impl<'a> Canvas<'a> {
         for p in parts {
             let pw = text::width(&p.text);
             last = p.fg;
+            let x0 = cx;
             if pw <= budget {
                 cx = self.tx(cx, y, &p.text, p.fg, p.bold);
+                self.part_hit(p, x0, cx, y);
                 budget -= pw;
             } else {
                 let cut = text::truncate(&p.text, budget + 1);
                 let cut = cut.trim_end_matches('…');
                 cx = self.tx(cx, y, cut, p.fg, p.bold);
+                self.part_hit(p, x0, cx + 1, y);
                 break;
             }
         }
@@ -274,7 +320,9 @@ impl<'a> Canvas<'a> {
         self.put_char(x, y, if bottom { '┘' } else { '┐' }, col);
         let mut cx = x + 1;
         for p in parts {
+            let x0 = cx;
             cx = self.tx(cx, y, &p.text, p.fg, p.bold);
+            self.part_hit(p, x0, cx, y);
         }
         self.put_char(cx, y, if bottom { '└' } else { '┌' }, col);
         (cx + 1 - x) as usize
@@ -575,6 +623,42 @@ mod tests {
         let r = row(&buf, 1);
         assert_eq!(text::width(&r), 12, "{r:?}");
         assert!(r.starts_with("バッ │   │"), "{r:?}");
+    }
+
+    #[test]
+    fn clickable_parts_register_where_drawn() {
+        use crossterm::event::KeyCode;
+        let pal = Palette {
+            t: &DEFAULT,
+            truecolor: true,
+        };
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 3));
+        let mut c = Canvas::new(&mut buf, &pal);
+        let y = Click::Key(KeyCode::Char('y'));
+        // "ab" then a clickable "yes", then a clickable part cut by the width
+        c.line(
+            2,
+            1,
+            8,
+            &[
+                p("ab", DEFAULT.fg),
+                p("yes", DEFAULT.fg).on(y),
+                p("long", DEFAULT.fg).on(Click::Inside),
+            ],
+        );
+        let spans: Vec<_> = c.hits.iter().map(|h| (h.x, h.y, h.w, h.click)).collect();
+        assert_eq!(spans, vec![(4, 1, 3, y), (7, 1, 3, Click::Inside)]);
+        // a border segment: the corners are not part of it
+        c.hits.clear();
+        c.seg(
+            0,
+            0,
+            &on_all(vec![pb("y", DEFAULT.hi), p(" yes", DEFAULT.fg)], y),
+            DEFAULT.fg,
+            false,
+        );
+        let spans: Vec<_> = c.hits.iter().map(|h| (h.x, h.w)).collect();
+        assert_eq!(spans, vec![(1, 1), (2, 4)]);
     }
 
     #[test]

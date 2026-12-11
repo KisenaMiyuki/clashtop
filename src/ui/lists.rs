@@ -1,6 +1,6 @@
 //! Screens 2 to 6: proxies, profiles, connections, logs, rules.
 
-use crate::app::{App, InputFor, SORTS, Screen};
+use crate::app::{App, Click, InputFor, SORTS, Screen};
 use crate::i18n::{t, tf};
 use crate::text::{self, fmt_age, fmt_bytes, fmt_short, fmt_speed};
 
@@ -88,6 +88,7 @@ pub fn proxies(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
             continue;
         };
         let yy = y + 1 + (k * per) as i32;
+        g.hit(ix, yy, iw, per, Click::Group(gi));
         let sel = gi == px.g;
         if sel {
             for r in 0..per {
@@ -247,6 +248,7 @@ pub fn proxies(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         let i = st + k;
         let Some(name) = items.get(i) else { break };
         let yy = hy + 1 + k as i32;
+        g.hit(nx + 1, yy, nw as usize - 2, 1, Click::Node(i));
         let cur = i == px.n;
         let now = gr.now.as_deref() == Some(name.as_str());
         if cur {
@@ -370,10 +372,13 @@ pub fn profiles(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
             ix,
             y + 2,
             iw,
-            &[
-                pb("a", g.t.hi),
-                p(format!(" {}", t("adds-a-subscription")), g.t.dim),
-            ],
+            &super::canvas::on_all(
+                vec![
+                    pb("a", g.t.hi),
+                    p(format!(" {}", t("adds-a-subscription")), g.t.dim),
+                ],
+                Click::Key(crossterm::event::KeyCode::Char('a')),
+            ),
         );
     }
     let per = 4;
@@ -381,6 +386,7 @@ pub fn profiles(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
     let start = scroll_to(app.pf.sel, vis, list.len());
     for (k, pr) in list.iter().enumerate().skip(start).take(vis) {
         let yy = y + 1 + ((k - start) * per) as i32;
+        g.hit(x + 1, yy, lw as usize - 2, 3, Click::Profile(k));
         let sel = k == app.pf.sel;
         if sel {
             for r in 0..3 {
@@ -763,6 +769,7 @@ pub fn connections(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         let i = st + k;
         let Some(r) = list.get(i) else { break };
         let yy = hy + 1 + k as i32;
+        g.hit(x + 1, yy, w as usize - 2, 1, Click::Conn(i));
         let is_sel = i == sel;
         if is_sel {
             g.bg_row(x + 1, yy, w as usize - 2, g.t.sel_bg);
@@ -1015,6 +1022,7 @@ pub fn logs(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
             text: format!("{}{n}", if i > 0 { " " } else { "" }),
             fg: if on { *c } else { g.t.div },
             bold: i as u8 == lg.level,
+            click: Some(Click::LogLevel(i as u8)),
         });
     }
     let list = app.log_list();
@@ -1194,6 +1202,7 @@ pub fn rules(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         let i = st + k;
         let Some(r) = list.get(i) else { break };
         let yy = y + 2 + k as i32;
+        g.hit(x + 1, yy, lw as usize - 2, 1, Click::Rule(i));
         let is_sel = i == sel;
         if is_sel {
             g.bg_row(
@@ -1306,6 +1315,7 @@ pub fn rules(g: &mut Canvas, app: &App, x: i32, y: i32, w: u16, h: u16) {
         if yy >= y + ph as i32 - 1 {
             break;
         }
+        g.hit(rx + 1, yy, rw as usize - 2, 1, Click::Provider(i));
         let is_sel = rl.providers_focus && i == rl.psel;
         if is_sel {
             g.bg_row(rx + 1, yy, rw as usize - 2, g.t.sel_bg);

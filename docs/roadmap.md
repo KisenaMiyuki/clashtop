@@ -4,7 +4,7 @@ Requests and planned work after the MVP, in the order they should be done. Each 
 
 Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). Item 1 added 2026-12-03.
 
-**Status:** item 1 is built (2026-12-07). Item 2 is next.
+**Status:** item 1 is built (2026-12-07). Item 2 is built for Linux (2026-12-08, the commit in `--version` 2026-12-09). Item 3 is built (2026-12-09). Item 4 is next. The macOS build is [optional](#optional-macos-build) (2026-12-09).
 
 ## 1. Only the tracked core: warn about other cores, never control them
 
@@ -56,7 +56,7 @@ Recorded 2026-12-01, from testing the MVP on WSL2 (Debian, Windows Terminal). It
 
 **Why second:** every later item needs testing on real machines, and today a test build means someone builds it by hand. Automated builds make every later fix one tag away from the people testing it.
 
-Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026-12-08): `.github/workflows/release.yml` for a tag, `build.yml` for the archives, `mihomo-bump.yml` for the core; the [implementation notes](implementation-notes.md#core-distribution) describe the bundled core and the in-app update. macOS and the commit in `--version` are still to do.
+Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026-12-08): `.github/workflows/release.yml` for a tag, `build.yml` for the archives, `mihomo-bump.yml` for the core; the [implementation notes](implementation-notes.md#core-distribution) describe the bundled core and the in-app update. The commit in `--version` was added 2026-12-09. The macOS build became an [optional item](#optional-macos-build) on 2026-12-09.
 
 - **Versioning: CalVer, `YY.M.MINOR` (changed 2026-12-07 from SemVer).**
   - `YY` is the two-digit year and `M` the month with no leading zero. Cargo only accepts SemVer syntax, which forbids leading zeros: `26.1.0` is valid, `26.01.0` is rejected.
@@ -66,9 +66,9 @@ Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026
 - **Every tagged version is published as a release.**
   - Pushing a tag `vYY.M.MINOR` runs the release workflow. Nothing is released from an untagged commit.
   - A fix reaches testers before the next tag through the builds kept for every push to `main` (below).
-- **Platforms: Linux and macOS.**
+- **Platforms: Linux, and macOS as an option.**
   - Linux: static musl binaries for `x86_64` and `aarch64`. Static builds run on any distro, including older WSL images.
-  - macOS: `x86_64` (Intel) and `aarch64` (Apple Silicon), built on GitHub's macOS runners.
+  - macOS is optional (2026-12-09); see [Optional: macOS build](#optional-macos-build).
   - `armv7` is not built for now.
 - **What a release contains:**
   - One archive per platform, `clashtop-vYY.M.MINOR-<arch>-<linux|macos>.tar.gz`, with clashtop, the pinned mihomo beside it, README, LICENSE, and mihomo's license and source note. There is no archive without mihomo.
@@ -80,16 +80,12 @@ Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026
 - **In-app update of the whole install (decided 2026-12-08).** The **updates** button in settings and `clashtop update` install the latest release over this one: a CalVer "newer than" check, SHA-256 verification, a test run of both new binaries, a swap by rename, TUN turned off before the core restarts (the new file has no capabilities), a relaunch, and one neutral toast with the result and `T` to grant the capability again. It needs a writable install folder and says so otherwise; packaged builds turn it off with `--no-default-features`.
 - **Checks before building:** the tag must match `version` in `Cargo.toml`, and the existing CI (tests, clippy, locale checks) must pass on the tagged commit.
 - **Builds between releases:** every push to `main` also builds the binaries and keeps them as workflow artifacts for a few days. They are for testing a fix before it is tagged, not a release channel.
-- **Proposed: what macOS needs before its first release.** clashtop's platform code is Linux-only today, so a macOS build must first compile and then behave sensibly:
-  - Compile: Linux-only code (`/proc`, `getifaddrs` details, capabilities, `wslinfo`) behind `cfg(target_os)`.
-  - Core: pin mihomo's `darwin-amd64-v1` and `darwin-arm64` files in `packaging/mihomo.toml` and bundle them like the Linux ones. Run the core as a background process with a pid file; a launchd agent can replace that later, as systemd does on Linux. The in-app update needs a `-macos` target.
-  - TUN: needs root on macOS, since there are no file capabilities. The setcap popup becomes an explanation of running the core with `sudo`.
-  - Network card: interface, address, gateway and DNS from macOS's own tools (`route`, `scutil`), and the system proxy (`networksetup`) in place of GNOME's.
-  - Checked on a real Mac before it ships.
-- **Version string:** `clashtop --version` should include the commit (`26.12.0 (442e38e)`) so a bug report says exactly which build it came from.
+- **Version string (built 2026-12-09):** `clashtop --version` and the help popup include the commit (`26.12.0 (442e38e)`), so a bug report says exactly which build it came from. `build.rs` reads it from git; a build without git shows the version alone, and packagers can set `CLASHTOP_COMMIT`. The version stays the second word, which is what the updater's test run reads.
 - **Later:** a `.deb`, an AUR package and an install script can come once releases are routine.
 
 ## 3. Mouse clicks
+
+**Built 2026-12-09.** What each click does, and the choices made while building, are in the [implementation notes](implementation-notes.md#mvp-status) under "Mouse clicks, as built". Text selection is Shift+drag, said in the help popup; there is no setting to turn mouse capture off.
 
 **Why third:** it is a bug as users see it. clashtop turns on mouse capture, so the terminal stops handling the mouse itself, but only the scroll wheel does anything (`keys::on_mouse` handles `ScrollUp` and `ScrollDown` and nothing else). Clicking a tab, a node or a button is silently ignored.
 
@@ -133,3 +129,21 @@ Decided 2026-12-08 unless marked as proposed. **Linux releases are built** (2026
 - **Candidates:** Catppuccin (Mocha and Latte), Dracula, Solarized (dark and light), One Dark, Everforest, Rosé Pine and Kanagawa. These cover the palettes terminal users already pick, and include two more light themes.
 - **Each theme defines every key**, including the three graph gradients, and needs a check in 256-color mode, where close colors merge (see the rendering notes).
 - **Do user theme files in the same release:** TOML files in `~/.config/clashtop/themes/`, as the notes' Themes section describes. Then a missing theme is a file away, not a feature request.
+
+## Optional: macOS build
+
+**Recorded 2026-12-09 as optional.** It has no place in the order above: it is done when there is time, or when someone asks for it. Until then, releases are Linux only.
+
+**Why optional:** clashtop is used on Linux and WSL today. A macOS build needs platform code that doesn't exist yet, and a real Mac to check it on.
+
+- **Unsigned (decided 2026-12-09).** Releases are not signed with a Developer ID or notarized, so no Apple Developer account is needed. Users allow the binaries by hand once.
+  - Apple Silicon only runs signed code, but an ad-hoc signature is enough, and the Rust and Go linkers already add one. Nothing extra is done in CI.
+  - Files from an archive downloaded in a browser are quarantined, and Gatekeeper refuses to open `clashtop` and `mihomo` the first time. The README says how to allow them: `xattr -d com.apple.quarantine clashtop mihomo` in the install folder, or **Open Anyway** in System Settings → Privacy & Security, once for each file.
+  - Archives downloaded with `curl`, and the in-app update, are not quarantined, so later updates need no extra step.
+  - Signing and notarization can be added later without changing anything else.
+- **Compile:** Linux-only code (`/proc`, `getifaddrs` details, capabilities, `wslinfo`) goes behind `cfg(target_os)`.
+- **Core:** pin mihomo's `darwin-amd64-v1` and `darwin-arm64` files in `packaging/mihomo.toml` and bundle them like the Linux ones. Run the core as a background process with a pid file; a launchd agent can replace that later, as systemd does on Linux. The in-app update needs a `-macos` target.
+- **TUN:** needs root on macOS, since there are no file capabilities. The setcap popup becomes an explanation of running the core with `sudo`.
+- **Network card:** interface, address, gateway and DNS from macOS's own tools (`route`, `scutil`), and the system proxy (`networksetup`) in place of GNOME's.
+- **Builds:** `x86_64` (Intel) and `aarch64` (Apple Silicon) on GitHub's macOS runners, as `clashtop-vYY.M.MINOR-<arch>-macos.tar.gz`.
+- **Checked on a real Mac** before it ships.

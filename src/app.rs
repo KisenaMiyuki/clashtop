@@ -95,6 +95,49 @@ pub enum Popup {
     Confirm(Confirm),
 }
 
+/// What a click on a drawn area does. Drawing registers these (see
+/// [`Hit`]); `keys::on_click` runs them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    /// The same as pressing the key.
+    Key(crossterm::event::KeyCode),
+    Screen(Screen),
+    /// Proxies: a group in the left panel.
+    Group(usize),
+    /// Proxies: a node of the current group; a second click selects it.
+    Node(usize),
+    /// Dashboard: a group on the proxy groups card, opened on Proxies.
+    OpenGroup(usize),
+    Conn(usize),
+    /// Profiles: a second click uses it.
+    Profile(usize),
+    Rule(usize),
+    Provider(usize),
+    LogLevel(u8),
+    /// The mode popup's entries.
+    Mode(usize),
+    /// Settings: a section tab, by category.
+    SettingsTab(usize),
+    /// Settings: an entry, by its index in `DEFS`.
+    Setting(usize),
+    /// Settings: the `◀` (-1) or `▶` (1) arrow of a choice.
+    SettingStep(usize, i8),
+    /// Settings: the `↵` mark of a text field, or an action's button.
+    SettingRun(usize),
+    /// Inside a popup but on nothing: keeps it open.
+    Inside,
+}
+
+/// A clickable rectangle, from the last frame drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Hit {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub click: Click,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputFor {
     Filter(Screen),
@@ -315,6 +358,8 @@ pub struct App {
     pub update: UpdateInfo,
     /// Set once an update is installed: the event loop exits and starts the new clashtop.
     pub relaunch: Option<crate::update::Installed>,
+    /// Click targets of the last frame; later ones are drawn on top.
+    pub hits: Vec<Hit>,
     pub platform: Kind,
     pub net: NetInfo,
     pub profiles: Index,
@@ -415,6 +460,7 @@ impl App {
             core,
             update: UpdateInfo::default(),
             relaunch: None,
+            hits: Vec::new(),
             platform,
             net,
             profiles,
